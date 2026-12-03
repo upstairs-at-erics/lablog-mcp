@@ -1,0 +1,8 @@
+<div class="pill-select d-flex flex-wrap gap-1"{% if widget.attrs.id %} id="{{ widget.attrs.id }}"{% endif %}>
+  {% for _group, options, _index in widget.optgroups %}{% for option in options %}
+    <input type="checkbox" class="btn-check" name="{{ option.name }}" value="{{ option.value }}" id="{{ option.attrs.id }}" autocomplete="off"{% if option.selected %} checked{% endif %}>
+    <label class="btn btn-sm btn-outline-secondary rounded-pill" for="{{ option.attrs.id }}">{{ option.label }}</label>
+  {% empty %}
+    <span class="small text-body-secondary">None yet.</span>
+  {% endfor %}{% endfor %}
+</div>

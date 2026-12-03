@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Log change · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width: 960px;">
+  {% include "partials/page_header.html" with icon="bi-plus-lg" title="Log change" subtitle="Markdown is supported in the description." %}
+  <form method="post" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+    {% csrf_token %}
+    <div class="card-body p-4">
+      {% include "changelog/_change_fields.html" %}
+    </div>
+    <div class="card-footer bg-transparent border-secondary-subtle d-flex justify-content-end gap-2 p-3">
+      <a class="btn btn-outline-secondary" href="{% url 'changelog' %}">Cancel</a>
+      <button class="btn btn-info" type="submit"><i class="bi bi-check-lg me-1"></i> Save</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+{% block extra_scripts %}{% include "changelog/_change_scripts.html" %}{% endblock %}

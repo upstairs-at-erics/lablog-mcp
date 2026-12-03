@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}API & MCP · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  {% include "partials/page_header.html" with icon="bi-key" title="API & MCP" subtitle="Bearer tokens for the REST API and the built-in MCP server. Only a SHA-256 hash of each token is stored." %}
+
+  {% if revealed %}
+    <div class="alert alert-success bg-success-subtle border-success-subtle rounded-4 mb-4" role="alert" id="token-reveal">
+      <div class="fw-semibold mb-2"><i class="bi bi-check-circle-fill me-1"></i> Token “{{ revealed.name }}” {{ revealed.verb }}.</div>
+      <div class="input-group mb-2">
+        <input type="text" class="form-control font-monospace" id="new-token" value="{{ revealed.raw }}" readonly>
+        <button class="btn btn-success" type="button" data-copy-target="#new-token"><i class="bi bi-clipboard"></i> Copy</button>
+      </div>
+      <div class="small text-warning"><i class="bi bi-exclamation-triangle-fill me-1"></i> Copy it now — it will not be shown again.</div>
+    </div>
+  {% endif %}
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-list-ul me-1"></i> Tokens</h2></div>
+        <div class="table-responsive">
+          <table class="table table-sm table-striped align-middle mb-0">
+            <thead>
+              <tr class="small text-body-secondary">
+                <th class="ps-4 fw-normal">Name</th><th class="fw-normal">Prefix</th><th class="fw-normal">Scopes</th>
+                <th class="fw-normal">Status</th><th class="fw-normal">Created</th><th class="fw-normal">Last used</th><th class="pe-4"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for token in tokens %}
+                <tr>
+                  <td class="ps-4 text-white">{{ token.name }}</td>
+                  <td><code>{{ token.prefix }}…</code></td>
+                  <td>{% for scope in token.scopes %}<span class="badge text-bg-dark border border-secondary-subtle me-1">{{ scope }}</span>{% empty %}<span class="small text-body-secondary">none</span>{% endfor %}</td>
+                  <td>{% if token.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-danger">Revoked</span>{% endif %}</td>
+                  <td class="small text-body-secondary text-nowrap">{{ token.created_at|date:"j M Y" }}</td>
+                  <td class="small text-body-secondary text-nowrap">{% if token.last_used_at %}{{ token.last_used_at|date:"j M Y H:i" }}<br><span class="font-monospace">{{ token.last_used_ip|default:"" }}</span>{% else %}never{% endif %}</td>
+                  <td class="pe-4 text-end text-nowrap">
+                    <form method="post" action="{% url 'token_rotate' token.pk %}" class="d-inline" data-confirm="Rotate {{ token.name }}? The current secret stops working immediately.">
+                      {% csrf_token %}<button class="btn btn-sm btn-outline-info" title="Rotate"><i class="bi bi-arrow-repeat"></i></button>
+                    </form>
+                    <form method="post" action="{% url 'token_toggle' token.pk %}" class="d-inline" data-confirm="{% if token.is_active %}Revoke{% else %}Re-enable{% endif %} {{ token.name }}?">
+                      {% csrf_token %}<button class="btn btn-sm {% if token.is_active %}btn-outline-warning{% else %}btn-outline-success{% endif %}" title="{% if token.is_active %}Revoke{% else %}Enable{% endif %}"><i class="bi {% if token.is_active %}bi-pause-circle{% else %}bi-play-circle{% endif %}"></i></button>
+                    </form>
+                    <form method="post" action="{% url 'token_delete' token.pk %}" class="d-inline" data-confirm="Delete {{ token.name }} permanently?">
+                      {% csrf_token %}<button class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                    </form>
+                  </td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="7" class="text-center small text-body-secondary py-4">No tokens yet — create one to connect an assistant, Cursor, or any MCP client.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-plus-circle me-1"></i> Create token</h2></div>
+        <div class="card-body p-4">
+          <form method="post">
+            {% csrf_token %}
+            <div class="mb-3">{% include "changelog/_field.html" with field=form.name %}</div>
+            <div class="d-flex gap-3 mb-3">
+              {% include "changelog/_field.html" with field=form.can_read %}
+              {% include "changelog/_field.html" with field=form.can_write %}
+              {% include "changelog/_field.html" with field=form.allow_mcp %}
+            </div>
+            <button class="btn btn-info w-100" type="submit"><i class="bi bi-key me-1"></i> Create token</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-book me-1"></i> Quick reference</h2></div>
+        <div class="card-body p-4 small">
+          <label class="text-body-secondary mb-1" for="ref-api">REST API base</label>
+          <div class="input-group input-group-sm mb-3">
+            <input class="form-control font-monospace" id="ref-api" value="{{ api_base_url }}" readonly>
+            <button class="btn btn-outline-light" type="button" data-copy-target="#ref-api"><i class="bi bi-clipboard"></i></button>
+          </div>
+          <label class="text-body-secondary mb-1" for="ref-mcp">MCP endpoint (JSON-RPC, POST)</label>
+          <div class="input-group input-group-sm mb-3">
+            <input class="form-control font-monospace" id="ref-mcp" value="{{ mcp_url }}" readonly>
+            <button class="btn btn-outline-light" type="button" data-copy-target="#ref-mcp"><i class="bi bi-clipboard"></i></button>
+          </div>
+          <label class="text-body-secondary mb-1" for="ref-header">Header</label>
+          <div class="input-group input-group-sm mb-3">
+            <input class="form-control font-monospace" id="ref-header" value="Authorization: Bearer &lt;token&gt;" readonly>
+            <button class="btn btn-outline-light" type="button" data-copy-target="#ref-header"><i class="bi bi-clipboard"></i></button>
+          </div>
+          <div class="text-body-secondary">
+            Scopes: <strong>Read</strong> for GET and list/get tools, <strong>Write</strong> for POST/PATCH/DELETE and mutating tools,
+            <strong>MCP</strong> to use <code>/mcp</code>. CLI: <code>manage.py create_api_token &lt;name&gt;</code>.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

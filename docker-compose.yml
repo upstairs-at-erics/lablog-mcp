@@ -1,0 +1,19 @@
+services:
+  lablog:
+    build: .
+    image: lablog:latest
+    container_name: lablog
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LABLOG_DATA_DIR: /app/data
+    ports:
+      - "${LABLOG_BIND_ADDR:-127.0.0.1}:${LABLOG_PORT:-8005}:8005"
+    volumes:
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8005/login/', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s

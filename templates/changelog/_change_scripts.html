@@ -1,0 +1,22 @@
+<script>
+  // Show only the chosen project's categories.
+  (function () {
+    const project = document.getElementById("id_project");
+    const category = document.getElementById("id_category");
+    if (!project || !category) return;
+    const options = Array.from(category.options);
+    function sync() {
+      const pid = project.value;
+      options.forEach((opt) => {
+        const show = !opt.value || opt.dataset.project === pid;
+        opt.hidden = !show;
+        opt.disabled = !show;
+      });
+      const current = category.selectedOptions[0];
+      if (current && current.disabled) category.value = "";
+      category.disabled = !pid;
+    }
+    project.addEventListener("change", sync);
+    sync();
+  })();
+</script>

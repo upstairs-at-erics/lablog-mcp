@@ -1,0 +1,11 @@
+venv
+.venv
+data
+staticfiles
+.env
+.git
+deploy-backup*
+*.sqlite3
+*.db
+**/__pycache__
+.pytest_cache

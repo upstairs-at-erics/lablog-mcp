@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}Changelog ({% if project %}{{ project.name }}{% else %}All{% endif %}) · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    {% if project %}
+      {% with heading="Changelog ("|add:project.name|add:")" %}
+        {% include "partials/page_header.html" with icon="bi-folder2-open" title=heading ref_obj=project subtitle=project.description|default:"Project changelog" margin="mb-0" %}
+      {% endwith %}
+    {% else %}
+      {% include "partials/page_header.html" with icon="bi-clock-history" title="Changelog (All)" subtitle="Every change across the homelab and projects." margin="mb-0" %}
+    {% endif %}
+    {% if user.is_authenticated %}
+      <a class="btn btn-info" href="{% url 'change_create' %}"><i class="bi bi-plus-lg me-1"></i> Log Change</a>
+    {% endif %}
+  </div>
+
+  <form method="get" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+    <div class="card-body p-3">
+      <div class="row g-2 align-items-end">
+        <div class="col-12 col-lg-4">
+          <label class="form-label small text-body-secondary mb-1" for="f-q">Search</label>
+          <input type="search" id="f-q" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="C-12, title, description, host…">
+        </div>
+        <div class="col-12 col-sm-6 col-lg-3">
+          <label class="form-label small text-body-secondary mb-1" for="f-category">Category</label>
+          <select id="f-category" name="category" class="form-select form-select-sm" onchange="this.form.requestSubmit()"{% if not project %} disabled title="Focus a project in the navbar to filter by category"{% endif %}>
+            <option value="">All categories</option>
+            {% for c in categories %}<option value="{{ c.slug }}"{% if filters.category == c.slug %} selected{% endif %}>{{ c.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-4 col-lg-1">
+          <label class="form-label small text-body-secondary mb-1" for="f-host">Host</label>
+          <select id="f-host" name="host" class="form-select form-select-sm" onchange="this.form.requestSubmit()">
+            <option value="">All</option>
+            {% for name in host_options %}<option value="{{ name }}"{% if filters.host == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-4 col-lg-1">
+          <label class="form-label small text-body-secondary mb-1" for="f-guest">Guest</label>
+          <select id="f-guest" name="guest" class="form-select form-select-sm" onchange="this.form.requestSubmit()">
+            <option value="">All</option>
+            {% for name in guest_options %}<option value="{{ name }}"{% if filters.guest == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-4 col-lg-1">
+          <label class="form-label small text-body-secondary mb-1" for="f-service">Service</label>
+          <select id="f-service" name="service" class="form-select form-select-sm" onchange="this.form.requestSubmit()">
+            <option value="">All</option>
+            {% for name in service_options %}<option value="{{ name }}"{% if filters.service == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-6 col-lg-1">
+          <label class="form-label small text-body-secondary mb-1" for="f-from">From</label>
+          <input type="date" id="f-from" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm">
+        </div>
+        <div class="col-6 col-lg-1">
+          <label class="form-label small text-body-secondary mb-1" for="f-to">To</label>
+          <input type="date" id="f-to" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm">
+        </div>
+      </div>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+        <div class="d-flex align-items-center gap-2">
+          <span class="small text-body-secondary" id="change-total" data-live-part>{{ total }} change{{ total|pluralize }}</span>
+          <span class="small text-success" title="New and edited entries appear automatically"><i class="bi bi-broadcast"></i> Live</span>
+          <select id="f-sort" name="sort" class="form-select form-select-sm w-auto" aria-label="Sort" onchange="this.form.requestSubmit()">
+            {% for key, label in sort_choices %}<option value="{{ key }}"{% if sort == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="d-flex gap-2">
+          {% if customised %}<a class="btn btn-sm btn-outline-secondary" href="?reset=1" title="Clear and forget the saved filters">Clear</a>{% endif %}
+          <button class="btn btn-sm btn-outline-light" type="submit"><i class="bi bi-funnel me-1"></i> Filter</button>
+        </div>
+      </div>
+    </div>
+  </form>
+
+  {% live_marker "changes" %}
+  <div id="change-list" data-live-part>
+  {% for day, entries in groups %}
+    <h2 class="h6 text-body-secondary text-uppercase fw-semibold mt-4 mb-2 py-2 day-header border-bottom border-secondary-subtle">
+      <i class="bi bi-calendar3 me-1"></i> {{ day|date:"l j F Y" }}
+    </h2>
+    <div class="list-group list-group-flush">
+      {% for entry in entries %}
+        <div class="list-group-item list-group-item-action position-relative bg-transparent border-secondary-subtle px-2 py-3" data-entry="{{ entry.pk }}-{{ entry.updated_at|date:'U' }}">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            {% if not project %}{% focus_url entry.project "changelog" as project_url %}{% color_badge entry.project "" project_url %}{% endif %}
+            {% if entry.category %}{% if project %}{% filter_url "changelog" category=entry.category.slug as category_url %}{% else %}{% focus_url entry.project "changelog" category=entry.category.slug as category_url %}{% endif %}{% color_badge entry.category "bi-tag" category_url %}{% endif %}
+            {% ref_badge entry %}
+            <a href="{% url 'change_detail' entry.pk %}" class="fw-semibold text-white text-decoration-none stretched-link">{{ entry.title }}</a>
+            {% if entry.brief %}{% ref_badge entry.brief %}{% endif %}
+          </div>
+          <div class="d-flex flex-wrap gap-3 small text-body-secondary">
+            {% name_chips "changelog" "host" entry.host "bi-hdd-rack" %}
+            {% name_chips "changelog" "guest" entry.guest "bi-box" %}
+            {% if entry.service %}{% filter_url "changelog" service=entry.service as url %}{% filter_chip url entry.service "bi-gear-wide-connected" %}{% endif %}
+            {% if entry.source %}<span><i class="bi bi-person me-1"></i>{{ entry.source }}</span>{% endif %}
+          </div>
+          {% if entry.description %}<div class="small text-body-secondary mt-1 text-truncate">{{ entry.description|truncatechars:180 }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% empty %}
+    <div class="text-center text-body-secondary py-5">
+      <i class="bi bi-inbox fs-1 d-block mb-2"></i>
+      {% if filtered %}No changes match those filters.{% else %}No changes logged yet.{% endif %}
+    </div>
+  {% endfor %}
+
+  {% include "partials/pagination.html" with page=page query=page_query %}
+  </div>
+</div>
+{% endblock %}

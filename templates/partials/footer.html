@@ -1,0 +1,13 @@
+<footer class="bg-body-tertiary border-top border-secondary-subtle py-4 mt-auto">
+  <div class="container d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div class="d-flex align-items-center gap-2 text-body-secondary small">
+      <i class="bi bi-journal-code text-info fs-5"></i>
+      <span>LabLog &middot; homelab &amp; project changelog</span>
+    </div>
+    <div class="d-flex align-items-center gap-3 text-body-secondary small">
+      <a href="{% url 'changelog' %}" class="text-body-secondary text-decoration-none">Changelog</a>
+      <a href="{% url 'brief_list' %}" class="text-body-secondary text-decoration-none">Briefs</a>
+      <a href="{% url 'system_status' %}" class="text-body-secondary text-decoration-none">Status</a>
+    </div>
+  </div>
+</footer>

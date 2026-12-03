@@ -1,0 +1,10 @@
+<script>
+  (function () {
+    const status = document.getElementById("id_status");
+    const wrap = document.getElementById("rejection-wrap");
+    if (!status || !wrap) return;
+    const sync = () => wrap.classList.toggle("d-none", status.value !== "rejected" && !wrap.querySelector(".text-danger"));
+    status.addEventListener("change", sync);
+    sync();
+  })();
+</script>

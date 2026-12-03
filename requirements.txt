@@ -1,0 +1,7 @@
+Django==5.2.20
+djangorestframework==3.17.2
+Markdown==3.11.4
+bleach==6.4.0
+gunicorn==27.0.1
+whitenoise==6.12.0
+python-dotenv==1.2.4

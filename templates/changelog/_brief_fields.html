@@ -1,0 +1,21 @@
+{% comment %}part="main" (everything above the tags), part="tags" (hosts, guests, service) or neither for the whole form; with a part, the page renders source itself.{% endcomment %}
+{% if part != "tags" %}
+{% if form.non_field_errors %}<div class="alert alert-danger py-2 small">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
+<div class="row g-3{% if not part %} mb-3{% endif %}">
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.project %}</div>
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.status %}</div>
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.priority %}</div>
+  <div class="col-12">{% include "changelog/_field.html" with field=form.title %}</div>
+  <div class="col-12">{% include "changelog/_field.html" with field=form.description %}</div>
+  <div class="col-12">{% include "changelog/_field.html" with field=form.rationale %}</div>
+  <div class="col-12" id="rejection-wrap">{% include "changelog/_field.html" with field=form.rejection_reason %}</div>
+</div>
+{% endif %}
+{% if part != "main" %}
+<div class="row g-3">
+  <div class="{% if part %}col-12{% else %}col-md-6{% endif %}">{% include "changelog/_field.html" with field=form.host %}</div>
+  <div class="{% if part %}col-12{% else %}col-md-6{% endif %}">{% include "changelog/_field.html" with field=form.guest %}</div>
+  <div class="{% if part %}col-12{% else %}col-md-6{% endif %}">{% include "changelog/_field.html" with field=form.service %}</div>
+  {% if not part %}<div class="col-md-6">{% include "changelog/_field.html" with field=form.source %}</div>{% endif %}
+</div>
+{% endif %}

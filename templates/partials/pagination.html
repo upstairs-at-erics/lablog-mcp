@@ -1,0 +1,12 @@
+{% comment %}Prev/next pager. Params: page (a Page), query (current query string without page).{% endcomment %}
+{% if page.has_other_pages %}
+<nav class="d-flex justify-content-between align-items-center mt-4" aria-label="Pagination">
+  {% if page.has_previous %}
+    <a class="btn btn-sm btn-outline-light" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.previous_page_number }}"><i class="bi bi-chevron-left"></i> Newer</a>
+  {% else %}<span></span>{% endif %}
+  <span class="small text-body-secondary">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}
+    <a class="btn btn-sm btn-outline-light" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.next_page_number }}">Older <i class="bi bi-chevron-right"></i></a>
+  {% else %}<span></span>{% endif %}
+</nav>
+{% endif %}

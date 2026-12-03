@@ -1,0 +1,168 @@
+<nav class="navbar navbar-expand-lg navbar-dark bg-body-tertiary border-bottom border-secondary-subtle sticky-top">
+  <div class="container-fluid px-3">
+    <!-- Brand Logo -->
+    <a class="navbar-brand d-flex align-items-center gap-2 fw-bold" href="{% url 'changelog' %}">
+      <i class="bi bi-journal-code text-info fs-4"></i>
+      <span>LabLog</span>
+    </a>
+
+    <!-- Mobile Hamburger Toggle -->
+    <button class="navbar-toggler border-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#navbarMain" aria-controls="navbarMain" aria-expanded="false" aria-label="Toggle navigation">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+
+    <div class="collapse navbar-collapse" id="navbarMain">
+      <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-2">
+        <li class="nav-item">
+          <a class="nav-link{% if nav_section == 'changelog' %} active{% endif %}" href="{% url 'changelog' %}"{% if nav_url_name == 'changelog' %} aria-current="page"{% endif %}>
+            <i class="bi bi-clock-history me-1"></i> Changelog
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link{% if nav_section == 'briefs' %} active{% endif %}" href="{% url 'brief_list' %}">
+            <i class="bi bi-kanban me-1"></i> Briefs
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link{% if nav_section == 'dashboard' %} active{% endif %}" href="{% url 'dashboard' %}">
+            <i class="bi bi-speedometer me-1"></i> Dashboard
+          </a>
+        </li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle{% if nav_section == 'system' %} active{% endif %}" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+            <i class="bi bi-gear me-1"></i> System
+          </a>
+          <ul class="dropdown-menu dropdown-menu-dark shadow border-secondary-subtle">
+            <li>
+              <a class="dropdown-item{% if nav_url_name == 'system_status' %} active{% endif %}" href="{% url 'system_status' %}">
+                <i class="bi bi-activity me-2"></i> Status
+              </a>
+            </li>
+            <li>
+              <a class="dropdown-item{% if nav_url_name == 'host_list' or nav_url_name == 'host_edit' %} active{% endif %}" href="{% url 'host_list' %}">
+                <i class="bi bi-hdd-network me-2"></i> Hosts
+              </a>
+            </li>
+            <li>
+              <a class="dropdown-item{% if nav_url_name == 'guest_list' or nav_url_name == 'guest_edit' %} active{% endif %}" href="{% url 'guest_list' %}">
+                <i class="bi bi-box me-2"></i> Guests
+              </a>
+            </li>
+            <li>
+              <a class="dropdown-item{% if nav_url_name == 'service_list' or nav_url_name == 'service_edit' %} active{% endif %}" href="{% url 'service_list' %}">
+                <i class="bi bi-gear-wide-connected me-2"></i> Services
+              </a>
+            </li>
+            <li>
+              <a class="dropdown-item{% if nav_url_name == 'token_list' %} active{% endif %}" href="{% url 'token_list' %}">
+                <i class="bi bi-key me-2"></i> API &amp; MCP
+              </a>
+            </li>
+            <li><hr class="dropdown-divider border-secondary-subtle"></li>
+            <li>
+              <a class="dropdown-item text-warning" href="{% url 'admin:index' %}">
+                <i class="bi bi-speedometer2 me-2"></i> Django Admin
+              </a>
+            </li>
+          </ul>
+        </li>
+      </ul>
+
+      <div class="d-flex align-items-center gap-2">
+        <div class="dropdown" id="project-focus">
+          <button class="btn btn-dark border-secondary-subtle rounded-pill dropdown-toggle d-flex align-items-center gap-2 px-3 py-2 focus-pill{% if nav_section == 'projects' %} border-info{% endif %}" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Project focus: scopes the Changelog and Briefs">
+            {% if focused_project %}
+              <i class="bi bi-circle-fill" style="color: {{ focused_project.color }}; font-size: .6rem;"></i>
+              <span class="text-truncate focus-pill-name">{{ focused_project.name }}</span>
+            {% else %}
+              <i class="bi bi-collection"></i>
+              <span class="text-truncate focus-pill-name">All Projects</span>
+            {% endif %}
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark shadow border-secondary-subtle">
+            <li><h6 class="dropdown-header">Project focus</h6></li>
+            <li>
+              <form method="post" action="{% url 'focus' 'all' %}" class="m-0">
+                {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="dropdown-item{% if not focused_project %} active{% endif %}">
+                  <i class="bi bi-collection me-2"></i> All Projects
+                </button>
+              </form>
+            </li>
+            {% for p in nav_projects %}
+              <li>
+                <form method="post" action="{% url 'focus' p.slug %}" class="m-0">
+                  {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <button type="submit" class="dropdown-item{% if focused_project.slug == p.slug %} active{% endif %}">
+                    <i class="bi bi-circle-fill me-2" style="color: {{ p.color }}; font-size: .6rem;"></i> {{ p.name }}
+                    <span class="small font-monospace text-body-secondary ms-2">{{ p.ref }}</span>
+                  </button>
+                </form>
+              </li>
+            {% endfor %}
+            {% if user.is_authenticated %}
+              <li><hr class="dropdown-divider border-secondary-subtle"></li>
+              <li>
+                <a class="dropdown-item{% if nav_url_name == 'manage_projects' %} active{% endif %}" href="{% url 'manage_projects' %}">
+                  <i class="bi bi-sliders me-2"></i> Manage Projects &amp; Categories
+                </a>
+              </li>
+            {% endif %}
+          </ul>
+        </div>
+        {% if user.is_authenticated %}
+          <div class="dropdown">
+            <button class="btn btn-dark border-secondary-subtle dropdown-toggle d-flex align-items-center gap-2 px-2 px-xl-3 py-2 rounded-pill" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+              <span class="badge rounded-circle bg-success p-2 text-white d-flex align-items-center justify-content-center" style="width: 24px; height: 24px;">
+                <i class="bi bi-person-fill" style="font-size: 0.85rem;"></i>
+              </span>
+              <span class="fw-medium text-truncate d-none d-xl-inline" style="max-width: 170px;">
+                {{ user.get_short_name|default:user.get_username }}
+              </span>
+              {% if user.is_staff %}
+                <span class="badge text-bg-warning text-dark rounded-pill d-none d-xl-inline" style="font-size: 0.65rem;">Staff</span>
+              {% endif %}
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark shadow border-secondary-subtle">
+              <li class="dropdown-header">
+                <div class="fw-bold text-white">{{ user.email|default:user.get_username }}</div>
+                <small class="text-secondary">Signed in</small>
+              </li>
+              <li><hr class="dropdown-divider border-secondary-subtle"></li>
+              <li>
+                <a class="dropdown-item" href="{% url 'changelog' %}">
+                  <i class="bi bi-house-door me-2"></i> Home
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item" href="{% url 'token_list' %}">
+                  <i class="bi bi-key me-2"></i> API &amp; MCP
+                </a>
+              </li>
+              {% if user.is_staff or user.is_superuser %}
+              <li>
+                <a class="dropdown-item text-warning" href="{% url 'admin:index' %}">
+                  <i class="bi bi-speedometer2 me-2"></i> Admin Panel
+                </a>
+              </li>
+              {% endif %}
+              <li><hr class="dropdown-divider border-secondary-subtle"></li>
+              <li>
+                <form method="post" action="{% url 'logout' %}" class="m-0">
+                  {% csrf_token %}
+                  <button type="submit" class="dropdown-item text-danger d-flex align-items-center gap-2">
+                    <i class="bi bi-box-arrow-right"></i> Sign Out
+                  </button>
+                </form>
+              </li>
+            </ul>
+          </div>
+        {% else %}
+          <a href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}" class="btn btn-outline-light d-flex align-items-center gap-1">
+            <i class="bi bi-box-arrow-in-right"></i> Sign In
+          </a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</nav>

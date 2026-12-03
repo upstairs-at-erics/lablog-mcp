@@ -1,0 +1,7 @@
+{% comment %}A thin usage bar; amber when tight. Params: pct, tight, bare (optional: hide the percentage).{% endcomment %}
+<div class="d-flex align-items-center gap-2 mt-1">
+  {% if not bare %}<span class="small fw-bold text-white text-nowrap">{{ pct|floatformat:1 }}%</span>{% endif %}
+  <div class="progress flex-fill" role="progressbar" aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100" style="height: .5rem">
+    <div class="progress-bar{% if tight %} bg-warning{% endif %}" style="width: {{ pct }}%"></div>
+  </div>
+</div>

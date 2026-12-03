@@ -1,0 +1,31 @@
+{% comment %}SQLite tables with rows, size and share of the file. Params: tables, source ("dbstat" or "row_count").{% endcomment %}
+<div class="table-responsive">
+  <table class="table table-sm table-striped align-middle mb-0 table-sizes">
+    <thead>
+      <tr class="small text-body-secondary">
+        <th class="ps-4 fw-normal">Table</th>
+        <th class="fw-normal text-end">Rows</th>
+        <th class="fw-normal text-end">Size</th>
+        <th class="pe-4 fw-normal" style="width: 32%">% of DB</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for table in tables %}
+        <tr>
+          <td class="ps-4 text-white small font-monospace text-break">{{ table.name }}</td>
+          <td class="text-end small">{{ table.rows }}</td>
+          <td class="text-end small text-nowrap">{{ table.size|default:"—" }}</td>
+          <td class="pe-4">
+            {% if table.pct is not None %}{% include "partials/usage_bar.html" with pct=table.pct %}
+            {% else %}<span class="small text-body-secondary">—</span>{% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="4" class="text-body-secondary small px-4 py-2">No tables.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if source == "row_count" %}
+  <p class="small text-body-secondary px-4 py-2 mb-0">This SQLite build has no <code>dbstat</code>, so sizes are unavailable and tables are ordered by row count.</p>
+{% endif %}

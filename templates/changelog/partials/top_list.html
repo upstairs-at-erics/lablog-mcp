@@ -1,0 +1,18 @@
+{% load lablog %}{% comment %}A "busiest" card for the dashboard. Params: title, icon, rows ({name, count, pct}), param (changelog filter key; blank for no links).{% endcomment %}
+<div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+  <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi {{ icon }} me-1"></i> {{ title }}</h2></div>
+  <div class="card-body px-4 py-3">
+    {% for row in rows %}
+      <div class="mb-2">
+        <div class="d-flex justify-content-between small">
+          {% if param %}{% filter_url_for "changelog" param row.name as url %}<a class="link-light text-decoration-none text-truncate" href="{{ url }}">{{ row.name }}</a>
+          {% else %}<span class="text-white text-truncate">{{ row.name }}</span>{% endif %}
+          <span class="text-body-secondary ms-2">{{ row.count }}</span>
+        </div>
+        <div class="progress" style="height: .35rem"><div class="progress-bar bg-info" style="width: {{ row.pct }}%"></div></div>
+      </div>
+    {% empty %}
+      <p class="small text-body-secondary mb-0">Nothing logged yet.</p>
+    {% endfor %}
+  </div>
+</div>

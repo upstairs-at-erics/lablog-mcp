@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en" data-bs-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>{% block title %}LabLog{% endblock %}</title>
+
+    <!-- Bootstrap 5.3 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <!-- Bootstrap Icons -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <style>
+      html {
+        color-scheme: dark;
+        background-color: #000 !important;
+        --bs-body-bg: #000;
+        --bs-body-bg-rgb: 0, 0, 0;
+        --bs-tertiary-bg: #1c1c1c;
+        --bs-tertiary-bg-rgb: 28, 28, 28;
+        --bs-secondary-bg: #141414;
+        --bs-secondary-bg-rgb: 20, 20, 20;
+      }
+      body { background-color: #000 !important; }
+      .focus-pill { white-space: nowrap; }
+      .focus-pill-name { max-width: 170px; }
+      .pill-select .btn { --bs-btn-padding-y: .15rem; --bs-btn-padding-x: .6rem; --bs-btn-font-size: .8rem; }
+      .pill-select .btn-check:checked + .btn { background-color: var(--bs-info); border-color: var(--bs-info); color: #000; }
+      /* iPad landscape (about 1024–1376px): keep the bar on one line. */
+      @media (min-width: 992px) and (max-width: 1400px) {
+        .navbar,
+        .navbar > .container-fluid,
+        .navbar .navbar-nav,
+        .navbar .navbar-collapse { flex-wrap: nowrap; }
+        .navbar-brand { font-size: 1rem; margin-right: .35rem; }
+        .navbar-brand .fs-4 { font-size: 1.15rem !important; }
+        .navbar .nav-link { padding-left: .28rem; padding-right: .28rem; font-size: .8125rem; white-space: nowrap; }
+        .navbar .navbar-nav { margin-left: .25rem !important; }
+        .focus-pill { padding-left: .6rem !important; padding-right: .6rem !important; font-size: .8125rem; }
+        .focus-pill-name { max-width: 110px; }
+      }
+      .markdown-body > :last-child { margin-bottom: 0; }
+      .markdown-body pre { background: #141414; border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: .75rem; }
+      .markdown-body code { color: #7dd3fc; }
+      .markdown-body table { width: 100%; margin-bottom: 1rem; }
+      .markdown-body th, .markdown-body td { border: 1px solid var(--bs-border-color); padding: .25rem .5rem; }
+      .markdown-body img { max-width: 100%; }
+      .timeline { border-left: 2px solid var(--bs-border-color); margin-left: .5rem; padding-left: 1.25rem; }
+      .timeline-item { position: relative; }
+      .timeline-item::before { content: ""; position: absolute; left: calc(-1.25rem - 6px); top: .35rem; width: 10px; height: 10px; border-radius: 50%; background: var(--bs-info); }
+      .day-header { position: sticky; top: 56px; z-index: 3; background: #000; }
+      /* Badge links that filter the list; they sit above a row's stretched-link. */
+      .filter-link { position: relative; z-index: 2; color: inherit; text-decoration: none; }
+      .filter-link:hover, .filter-link:focus-visible { filter: brightness(1.3); text-decoration: underline; }
+      /* Chart hover columns (multi_line_svg) and the floating tip they feed. */
+      .hover-col .hover-show { opacity: 0; }
+      .hover-col:hover .hover-show { opacity: 1; }
+      /* List rows that arrived or changed since the page loaded (live refresh). */
+      @keyframes live-new { from { box-shadow: inset 0 0 0 100vmax rgba(var(--bs-info-rgb), .22); } to { box-shadow: inset 0 0 0 100vmax transparent; } }
+      .live-new { animation: live-new 6s ease-out; border-left: 3px solid var(--bs-info) !important; }
+      .chart-tip { position: fixed; z-index: 1080; pointer-events: none; white-space: pre-line; font-size: .8rem; }
+    </style>
+    {% block extra_head %}{% endblock %}
+  </head>
+  <body class="d-flex flex-column min-vh-100 text-light">
+
+    {% include "partials/navbar.html" %}
+    {% include "partials/messages.html" %}
+
+    <main class="flex-grow-1">
+      {% block content %}{% endblock %}
+    </main>
+
+    {% include "partials/footer.html" %}
+
+    <!-- Bootstrap 5.3 JS Bundle -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <script>
+      document.querySelectorAll(".toast-container .toast").forEach((t) => bootstrap.Toast.getOrCreateInstance(t).show());
+      // Plain-text copy that also works over http (no navigator.clipboard outside secure contexts).
+      // Delegated, so rows swapped in by the changelog's live refresh copy too.
+      document.addEventListener("click", async (event) => {
+        const button = event.target.closest("[data-copy-text]");
+        if (!button) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const text = button.dataset.copyText;
+        try { await navigator.clipboard.writeText(text); }
+        catch (err) {
+          const area = document.createElement("textarea");
+          area.value = text;
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand("copy");
+          area.remove();
+        }
+        const label = button.innerHTML;
+        button.innerHTML = '<i class="bi bi-check2"></i> Copied';
+        setTimeout(() => { button.innerHTML = label; }, 1200);
+      });
+      document.querySelectorAll("[data-copy-target]").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const source = document.querySelector(button.dataset.copyTarget);
+          const text = source.value !== undefined ? source.value : source.textContent;
+          try { await navigator.clipboard.writeText(text.trim()); }
+          catch (err) { if (source.select) { source.select(); document.execCommand("copy"); } }
+          const label = button.innerHTML;
+          button.innerHTML = '<i class="bi bi-check2"></i> Copied';
+          setTimeout(() => { button.innerHTML = label; }, 1500);
+        });
+      });
+      // Chart hover tips (multi_line_svg); delegated so charts swapped in by live refresh work too.
+      const chartTip = document.createElement("div");
+      chartTip.className = "chart-tip d-none bg-dark border border-secondary-subtle rounded-2 px-2 py-1 shadow text-light";
+      document.body.appendChild(chartTip);
+      document.addEventListener("mousemove", (event) => {
+        const col = event.target.closest && event.target.closest(".chart-tip-host [data-tip]");
+        if (!col) { chartTip.classList.add("d-none"); return; }
+        chartTip.textContent = col.dataset.tip;
+        chartTip.classList.remove("d-none");
+        const flip = event.clientX + chartTip.offsetWidth + 24 > window.innerWidth;
+        chartTip.style.left = `${flip ? event.clientX - chartTip.offsetWidth - 12 : event.clientX + 12}px`;
+        chartTip.style.top = `${Math.max(8, event.clientY - chartTip.offsetHeight / 2)}px`;
+      });
+      // Live refresh: pages with the live_marker tag poll its stamp and, when it moves, re-fetch
+      // themselves and swap every [data-live-part] (by id), highlighting rows whose data-entry is new.
+      (function () {
+        const marker = document.getElementById("live-marker");
+        if (!marker) return;
+        let stamp = marker.dataset.stamp;
+        const url = `${marker.dataset.url}?keys=${encodeURIComponent(marker.dataset.keys)}`;
+        async function check() {
+          if (document.hidden) return;
+          try {
+            const latest = (await (await fetch(url, { cache: "no-store" })).json()).stamp;
+            if (latest === stamp) return;
+            const html = await (await fetch(window.location.href, { cache: "no-store" })).text();
+            const doc = new DOMParser().parseFromString(html, "text/html");
+            const seen = new Set(Array.from(document.querySelectorAll("[data-entry]"), (row) => row.dataset.entry));
+            document.querySelectorAll("[data-live-part]").forEach((part) => {
+              const fresh = doc.getElementById(part.id);
+              if (fresh) part.replaceWith(fresh);
+            });
+            document.querySelectorAll("[data-entry]").forEach((row) => {
+              if (seen.size && !seen.has(row.dataset.entry)) row.classList.add("live-new");
+            });
+            const freshMarker = doc.getElementById("live-marker");
+            stamp = freshMarker ? freshMarker.dataset.stamp : latest;
+          } catch (err) { /* offline or restarting; try again next tick */ }
+        }
+        setInterval(check, 15000);
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+      })();
+      document.querySelectorAll("form[data-confirm]").forEach((form) => {
+        form.addEventListener("submit", (event) => {
+          if (!window.confirm(form.dataset.confirm)) event.preventDefault();
+        });
+      });
+    </script>
+    {% block extra_scripts %}{% endblock %}
+  </body>
+</html>

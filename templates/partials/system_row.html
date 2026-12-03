@@ -1,0 +1,5 @@
+{% comment %}One label/value row in a System card table; a blank value shows as a dash. Params: label, value, path (optional: small, wrapping text for paths and URLs).{% endcomment %}
+<tr>
+  <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">{{ label }}</th>
+  <td class="text-white pe-4{% if path %} small text-break{% endif %}">{{ value|default:"—" }}</td>
+</tr>

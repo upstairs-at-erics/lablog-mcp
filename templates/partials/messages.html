@@ -1,0 +1,23 @@
+{% comment %}
+Django messages as Bootstrap toasts in the bottom-right corner. Successes hide after 5 seconds;
+errors and warnings stay until closed (base.html starts them).
+{% endcomment %}
+{% if messages %}
+<div class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index: 1090;" aria-live="polite" aria-atomic="true">
+  {% for message in messages %}
+    {% with tag=message.tags %}
+    <div class="toast show align-items-center border-0 shadow {% if tag == 'error' %}text-bg-danger{% elif tag == 'success' %}text-bg-success{% elif tag == 'warning' %}text-bg-warning{% else %}text-bg-info{% endif %}"
+         role="{% if tag == 'error' or tag == 'warning' %}alert{% else %}status{% endif %}"
+         data-bs-autohide="{% if tag == 'error' or tag == 'warning' %}false{% else %}true{% endif %}" data-bs-delay="5000">
+      <div class="d-flex">
+        <div class="toast-body">
+          <i class="bi {% if tag == 'error' or tag == 'warning' %}bi-exclamation-triangle-fill{% elif tag == 'success' %}bi-check-circle-fill{% else %}bi-info-circle-fill{% endif %} me-2"></i>
+          {{ message }}
+        </div>
+        <button type="button" class="btn-close{% if tag != 'warning' %} btn-close-white{% endif %} me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+      </div>
+    </div>
+    {% endwith %}
+  {% endfor %}
+</div>
+{% endif %}

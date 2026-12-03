@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}System Status · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  {% include "partials/page_header.html" with icon="bi-activity" title="Status" subtitle="The app, the machine it runs on and its SQLite database." %}
+
+  <ul class="nav nav-tabs border-secondary-subtle mb-4" role="tablist" data-remember-tab="lablog_system_tab">
+    {% for tab in tabs %}
+      <li class="nav-item" role="presentation">
+        <button class="nav-link{% if tab.active %} active{% endif %}" data-bs-toggle="tab" data-bs-target="#system-{{ tab.key }}" data-tab-value="{{ tab.key }}" type="button" role="tab">
+          <i class="bi {{ tab.icon }} me-1"></i> {{ tab.label }}
+        </button>
+      </li>
+    {% endfor %}
+  </ul>
+
+  <div class="tab-content">
+    {% for tab in tabs %}
+      <div class="tab-pane fade{% if tab.active %} show active{% endif %}" id="system-{{ tab.key }}" role="tabpanel">
+        {% if tab.key == "platform" %}{% include "changelog/partials/system_platform.html" %}
+        {% elif tab.key == "database" %}{% include "changelog/partials/system_database.html" %}
+        {% elif tab.key == "api" %}{% include "changelog/partials/system_api.html" %}{% endif %}
+      </div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+  // Remember the last tab in localStorage unless ?tab= asks for one.
+  (function () {
+    const list = document.querySelector("[data-remember-tab]");
+    if (!list) return;
+    const key = list.dataset.rememberTab;
+    if (!new URLSearchParams(location.search).has("tab")) {
+      let saved = null;
+      try { saved = localStorage.getItem(key); } catch (err) { saved = null; }
+      const button = saved && list.querySelector(`[data-tab-value="${saved}"]`);
+      if (button) bootstrap.Tab.getOrCreateInstance(button).show();
+    }
+    list.addEventListener("shown.bs.tab", (event) => {
+      try { localStorage.setItem(key, event.target.dataset.tabValue); } catch (err) { /* private mode */ }
+    });
+  })();
+</script>
+{% endblock %}

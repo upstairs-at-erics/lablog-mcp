@@ -1,0 +1,14 @@
+{% if form.non_field_errors %}<div class="alert alert-danger py-2 small">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
+<div class="row g-3">
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.project %}</div>
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.category %}</div>
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.entry_date %}</div>
+  <div class="col-12">{% include "changelog/_field.html" with field=form.title %}</div>
+  <div class="col-12">{% include "changelog/_field.html" with field=form.description %}</div>
+  <div class="col-md-6">{% include "changelog/_field.html" with field=form.host %}</div>
+  <div class="col-md-6">{% include "changelog/_field.html" with field=form.guest %}</div>
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.service %}</div>
+  <div class="col-md-3">{% include "changelog/_field.html" with field=form.source %}</div>
+  <div class="col-md-5">{% include "changelog/_field.html" with field=form.rollback_path %}</div>
+  <div class="col-12">{% include "changelog/_field.html" with field=form.brief %}</div>
+</div>

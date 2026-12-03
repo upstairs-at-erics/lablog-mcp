@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Hosts · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  {% include "partials/page_header.html" with icon="bi-hdd-network" title="Hosts" subtitle="The host list offered on change and brief forms. Bots can manage it through /api/v1/hosts/ or the MCP host tools." %}
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-list-ul me-1"></i> Hosts</h2></div>
+        <div class="table-responsive">
+          <table class="table table-sm table-striped align-middle mb-0" id="host-table">
+            <thead>
+              <tr class="small text-body-secondary">
+                <th class="ps-4 fw-normal">Name</th><th class="fw-normal">Address</th><th class="fw-normal">Description</th>
+                <th class="fw-normal">Used by</th><th class="fw-normal">Status</th><th class="pe-4"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for host in hosts %}
+                <tr>
+                  <td class="ps-4 text-white">{{ host.name }}<br><code class="small">{{ host.slug }}</code></td>
+                  <td class="font-monospace small">{{ host.address|default:"—" }}</td>
+                  <td class="small text-body-secondary">{{ host.description|default:""|truncatechars:80 }}</td>
+                  <td class="small text-body-secondary">{{ host.usage_count }}</td>
+                  <td>{% if host.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Retired</span>{% endif %}</td>
+                  <td class="pe-4 text-end text-nowrap">
+                    <a class="btn btn-sm btn-outline-info" href="{% url 'host_edit' host.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
+                    <form method="post" action="{% url 'host_delete' host.pk %}" class="d-inline" data-confirm="Delete host {{ host.name }}? Changes and briefs keep the name as text.">
+                      {% csrf_token %}<button class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                    </form>
+                  </td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="6" class="text-center small text-body-secondary py-4">No hosts yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-plus-circle me-1"></i> Add host</h2></div>
+        <div class="card-body p-4">
+          <form method="post">
+            {% csrf_token %}
+            {% include "partials/form_fields.html" with form=form %}
+            <button class="btn btn-info w-100 mt-2" type="submit"><i class="bi bi-plus-lg me-1"></i> Add host</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

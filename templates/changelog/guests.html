@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Guests · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  {% include "partials/page_header.html" with icon="bi-box" title="Guests" subtitle="VMs, LXCs and containers offered on change and brief forms (several per entry). Bots can manage them through /api/v1/guests/ or the MCP guest tools." %}
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-list-ul me-1"></i> Guests</h2></div>
+        <div class="table-responsive">
+          <table class="table table-sm table-striped align-middle mb-0" id="guest-table">
+            <thead>
+              <tr class="small text-body-secondary">
+                <th class="ps-4 fw-normal">Name</th><th class="fw-normal">VM / CT</th><th class="fw-normal">Default host</th><th class="fw-normal">Description</th>
+                <th class="fw-normal">Used by</th><th class="fw-normal">Status</th><th class="pe-4"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for guest in guests %}
+                <tr>
+                  <td class="ps-4 text-white">{{ guest.name }}<br><code class="small">{{ guest.slug }}</code></td>
+                  <td class="small font-monospace">{{ guest.vmid|default:"—" }}</td>
+                  <td class="small">{% if guest.default_host %}<i class="bi bi-hdd-rack me-1"></i>{{ guest.default_host.name }}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
+                  <td class="small text-body-secondary">{{ guest.description|default:""|truncatechars:80 }}</td>
+                  <td class="small text-body-secondary">{{ guest.usage_count }}</td>
+                  <td>{% if guest.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Retired</span>{% endif %}</td>
+                  <td class="pe-4 text-end text-nowrap">
+                    <a class="btn btn-sm btn-outline-info" href="{% url 'guest_edit' guest.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
+                    <form method="post" action="{% url 'guest_delete' guest.pk %}" class="d-inline" data-confirm="Delete guest {{ guest.name }}? Changes and briefs keep the name as text.">
+                      {% csrf_token %}<button class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                    </form>
+                  </td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="7" class="text-center small text-body-secondary py-4">No guests yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-plus-circle me-1"></i> Add guest</h2></div>
+        <div class="card-body p-4">
+          <form method="post">
+            {% csrf_token %}
+            {% include "partials/form_fields.html" with form=form %}
+            <button class="btn btn-info w-100 mt-2" type="submit"><i class="bi bi-plus-lg me-1"></i> Add guest</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

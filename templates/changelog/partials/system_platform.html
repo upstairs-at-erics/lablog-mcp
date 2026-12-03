@@ -1,0 +1,105 @@
+{% comment %}System > Status, Platform & Host tab. Params: environment, host, snapshot_rows, snapshot_count.{% endcomment %}
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+      <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-boxes me-1"></i> Platform</h2></div>
+      <table class="table table-sm table-striped mb-0">
+        <tbody>
+          {% include "partials/system_row.html" with label="Django" value=environment.django_version %}
+          {% include "partials/system_row.html" with label="Python" value=environment.python_version %}
+          {% include "partials/system_row.html" with label="BASE_DIR" value=environment.base_dir path=True %}
+          {% include "partials/system_row.html" with label="Venv" value=environment.venv path=True %}
+          <tr>
+            <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">Debug</th>
+            <td class="pe-4">{% if environment.debug %}<span class="badge text-bg-warning">on</span>{% else %}<span class="text-body-secondary">off</span>{% endif %}</td>
+          </tr>
+          {% include "partials/system_row.html" with label="Language" value=environment.language %}
+          {% include "partials/system_row.html" with label="Timezone" value=environment.time_zone %}
+          {% include "partials/system_row.html" with label="Allowed hosts" value=environment.allowed_hosts path=True %}
+          {% include "partials/system_row.html" with label="Static URL" value=environment.static_url path=True %}
+          <tr>
+            <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">Decoupled env</th>
+            <td class="pe-4">{% if environment.dotenv %}<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>.env present</span>{% else %}<span class="text-body-secondary">no .env</span>{% endif %}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+      <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-motherboard me-1"></i> Host</h2></div>
+      <table class="table table-sm table-striped mb-0">
+        <tbody>
+          {% include "partials/system_row.html" with label="Node" value=host.node %}
+          {% include "partials/system_row.html" with label="Model" value=host.model %}
+          {% include "partials/system_row.html" with label="CPU" value=host.cpu %}
+          {% include "partials/system_row.html" with label="Address" value=host.address %}
+          {% include "partials/system_row.html" with label="Tailscale" value=host.tailscale path=True %}
+          {% include "partials/system_row.html" with label="O/S" value=host.os %}
+          {% include "partials/system_row.html" with label="Kernel" value=host.kernel %}
+          {% include "partials/system_row.html" with label="Temp" value=host.temperature %}
+          <tr>
+            <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">Load</th>
+            <td class="pe-4">
+              {% if host.load %}
+                <div class="d-flex gap-3">
+                  {% for average in host.load %}
+                    <div class="flex-fill">
+                      <div class="d-flex justify-content-between small text-body-secondary"><span>{{ average.label }}</span><span class="text-white">{{ average.value }}</span></div>
+                      {% include "partials/usage_bar.html" with pct=average.pct tight=average.tight bare=True %}
+                    </div>
+                  {% endfor %}
+                </div>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+          <tr>
+            <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">Memory</th>
+            <td class="text-white pe-4">
+              {% if host.memory %}
+                {{ host.memory.used }} / {{ host.memory.total }} MB
+                <span class="small text-body-secondary">({{ host.memory.available }} available, {{ host.memory.cache }} cache)</span>
+                {% include "partials/usage_bar.html" with pct=host.memory.pct tight=host.memory.tight %}
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+          {% for disk in host.disks %}
+            <tr>
+              <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">{{ disk.label }}</th>
+              <td class="text-white pe-4">
+                {{ disk.used }} / {{ disk.total }} <span class="small text-body-secondary">({{ disk.free }} free)</span>
+                {% include "partials/usage_bar.html" with pct=disk.pct tight=disk.tight %}
+              </td>
+            </tr>
+          {% endfor %}
+          {% include "partials/system_row.html" with label="Uptime" value=host.uptime %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+      <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center">
+        <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-graph-up me-1"></i> Trends</h2>
+        <span class="small text-body-secondary">{{ snapshot_count }} hourly snapshot{{ snapshot_count|pluralize }}</span>
+      </div>
+      <table class="table table-sm table-striped mb-0">
+        <tbody>
+          {% for row in snapshot_rows %}
+            <tr>
+              <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">{{ row.label }}</th>
+              <td class="pe-4">
+                <div class="d-flex align-items-center gap-3">
+                  <span class="text-white">{{ row.count }}</span>
+                  <span class="text-info">{{ row.spark }}</span>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

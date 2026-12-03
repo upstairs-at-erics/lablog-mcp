@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}Briefs ({% if project %}{{ project.name }}{% else %}All{% endif %}) · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    {% if project %}
+      {% with heading="Briefs ("|add:project.name|add:")" %}
+        {% include "partials/page_header.html" with icon="bi-kanban" title=heading ref_obj=project subtitle="Ideas, backlog, work in progress and decisions — with progress notes." margin="mb-0" %}
+      {% endwith %}
+    {% else %}
+      {% include "partials/page_header.html" with icon="bi-kanban" title="Briefs (All)" subtitle="Ideas, backlog, work in progress and decisions across all projects." margin="mb-0" %}
+    {% endif %}
+    {% if user.is_authenticated %}
+      <a class="btn btn-info" href="{% url 'brief_create' %}"><i class="bi bi-plus-lg me-1"></i> New Brief</a>
+    {% endif %}
+  </div>
+
+  {% live_marker "briefs" %}
+  <ul class="nav nav-pills gap-1 mb-3 flex-wrap" id="brief-pills" data-live-part>
+    {% for pill in pills %}
+      <li class="nav-item">
+        <a class="nav-link py-1 px-3{% if pill.active %} active{% else %} text-body-secondary{% endif %}" href="?{% if status_query %}{{ status_query }}&amp;{% endif %}status={{ pill.key }}">
+          {{ pill.label }} <span class="badge {% if pill.active %}text-bg-light{% else %}text-bg-secondary{% endif %} ms-1">{{ pill.count }}</span>
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+
+  <form method="get" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+    <input type="hidden" name="status" value="{{ filters.status }}">
+    <div class="card-body p-3">
+      <div class="row g-2 align-items-end">
+        <div class="col-12 col-lg-4">
+          <label class="form-label small text-body-secondary mb-1" for="b-q">Search</label>
+          <input type="search" id="b-q" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="B-12, title, description, notes…">
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+          <label class="form-label small text-body-secondary mb-1" for="b-host">Host</label>
+          <select id="b-host" name="host" class="form-select form-select-sm" onchange="this.form.requestSubmit()">
+            <option value="">All</option>
+            {% for name in host_options %}<option value="{{ name }}"{% if filters.host == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+          <label class="form-label small text-body-secondary mb-1" for="b-guest">Guest</label>
+          <select id="b-guest" name="guest" class="form-select form-select-sm" onchange="this.form.requestSubmit()">
+            <option value="">All</option>
+            {% for name in guest_options %}<option value="{{ name }}"{% if filters.guest == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+          <label class="form-label small text-body-secondary mb-1" for="b-service">Service</label>
+          <select id="b-service" name="service" class="form-select form-select-sm" onchange="this.form.requestSubmit()">
+            <option value="">All</option>
+            {% for name in service_options %}<option value="{{ name }}"{% if filters.service == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+          <label class="form-label small text-body-secondary mb-1" for="b-priority">Priority</label>
+          <select id="b-priority" name="priority" class="form-select form-select-sm">
+            <option value="">Any</option>
+            {% for key, label in priorities %}<option value="{{ key }}"{% if filters.priority == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+        <div class="d-flex align-items-center gap-2">
+          <span class="small text-body-secondary" id="brief-total" data-live-part>{{ page.paginator.count }} brief{{ page.paginator.count|pluralize }}</span>
+          <span class="small text-success" title="New and edited entries appear automatically"><i class="bi bi-broadcast"></i> Live</span>
+          <select id="b-sort" name="sort" class="form-select form-select-sm w-auto" aria-label="Sort" onchange="this.form.requestSubmit()">
+            {% for key, label in sort_choices %}<option value="{{ key }}"{% if filters.sort == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="d-flex gap-2">
+          {% if customised %}<a class="btn btn-sm btn-outline-secondary" href="?reset=1" title="Clear and forget the saved filters">Clear</a>{% endif %}
+          <button class="btn btn-sm btn-outline-light" type="submit"><i class="bi bi-funnel me-1"></i> Filter</button>
+        </div>
+      </div>
+    </div>
+  </form>
+
+  <div id="brief-list" data-live-part>
+  <div class="list-group list-group-flush">
+    {% for brief in page %}
+      <div class="list-group-item list-group-item-action position-relative bg-transparent border-secondary-subtle px-2 py-3" data-entry="{{ brief.pk }}-{{ brief.updated_at|date:'U' }}">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+          {% ref_badge brief %}
+          {% status_badge brief %}
+          {% priority_badge brief %}
+          {% if not project %}{% focus_url brief.project "brief_list" as project_url %}{% color_badge brief.project "" project_url %}{% endif %}
+          <a href="{% url 'brief_detail' brief.slug %}" class="fw-semibold text-white text-decoration-none stretched-link">{{ brief.title }}</a>
+        </div>
+        <div class="d-flex flex-wrap gap-3 small text-body-secondary">
+          <span><i class="bi bi-clock me-1"></i>Updated {{ brief.updated_at|timesince }} ago</span>
+          {% name_chips "brief_list" "host" brief.host "bi-hdd-rack" %}
+          {% name_chips "brief_list" "guest" brief.guest "bi-box" %}
+          {% if brief.service %}{% filter_url "brief_list" service=brief.service as url %}{% filter_chip url brief.service "bi-gear-wide-connected" %}{% endif %}
+          {% if brief.source %}<span><i class="bi bi-person me-1"></i>{{ brief.source }}</span>{% endif %}
+        </div>
+      </div>
+    {% empty %}
+      <div class="text-center text-body-secondary py-5"><i class="bi bi-inbox fs-1 d-block mb-2"></i>No briefs here.</div>
+    {% endfor %}
+  </div>
+
+  {% include "partials/pagination.html" with page=page query=page_query %}
+  </div>
+</div>
+{% endblock %}

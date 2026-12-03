@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}Dashboard ({% if project %}{{ project.name }}{% else %}All{% endif %}) · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  {% if project %}
+    {% with heading="Dashboard ("|add:project.name|add:")" %}
+      {% include "partials/page_header.html" with icon="bi-speedometer" title=heading ref_obj=project subtitle="Brief lifecycle and changelog activity for "|add:project.name|add:"." %}
+    {% endwith %}
+  {% else %}
+    {% include "partials/page_header.html" with icon="bi-speedometer" title="Dashboard (All)" subtitle="Brief lifecycle and changelog activity across all projects." %}
+  {% endif %}
+  <div class="d-flex justify-content-end mt-n3 mb-2"><span class="small text-success" title="New and edited entries appear automatically"><i class="bi bi-broadcast"></i> Live</span></div>
+  {% live_marker "changes,briefs" %}
+  <div id="dashboard-body" data-live-part>
+
+  <div class="row g-3 mb-4" id="dashboard-kpis">
+    {% url 'brief_list' as briefs_url %}
+    <div class="col-6 col-md-4 col-xl-2">
+      <a href="{{ briefs_url }}" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100 text-decoration-none">
+        <div class="card-body p-3"><div class="small text-body-secondary">Open briefs</div><div class="fs-3 fw-semibold text-white">{{ briefs.open }}</div><div class="small text-body-secondary">of {{ briefs.total }}</div></div>
+      </a>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+      <a href="{{ briefs_url }}?status=done" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100 text-decoration-none">
+        <div class="card-body p-3"><div class="small text-body-secondary">Done · 30 days</div><div class="fs-3 fw-semibold text-success">{{ briefs.done_30 }}</div><div class="small text-body-secondary">briefs completed</div></div>
+      </a>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+      <a href="{{ briefs_url }}?status=blocked" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100 text-decoration-none">
+        <div class="card-body p-3"><div class="small text-body-secondary">Blocked</div><div class="fs-3 fw-semibold {% if briefs.blocked %}text-warning{% else %}text-white{% endif %}">{{ briefs.blocked }}</div><div class="small text-body-secondary">{{ briefs.rejected }} rejected</div></div>
+      </a>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+        <div class="card-body p-3">
+          <div class="small text-body-secondary">Changes · 30 days</div>
+          <div class="fs-3 fw-semibold text-info">{{ metrics.last_30 }}</div>
+          <div class="small {% if metrics.trend > 0 %}text-success{% elif metrics.trend < 0 %}text-warning{% else %}text-body-secondary{% endif %}">
+            {% if metrics.trend > 0 %}<i class="bi bi-arrow-up-short"></i>+{{ metrics.trend }}{% elif metrics.trend < 0 %}<i class="bi bi-arrow-down-short"></i>{{ metrics.trend }}{% else %}±0{% endif %} vs previous 30
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+        <div class="card-body p-3"><div class="small text-body-secondary">Changes · 7 days</div><div class="fs-3 fw-semibold text-white">{{ metrics.last_7 }}</div><div class="small text-body-secondary">{{ metrics.total }} all time</div></div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4 col-xl-2">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+        <div class="card-body p-3"><div class="small text-body-secondary">Active days · 30</div><div class="fs-3 fw-semibold text-white">{{ metrics.active_days_30 }}</div><div class="small text-body-secondary">days with a change</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-4 mb-4">
+    <div class="col-lg-5">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100" id="brief-funnel">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center">
+          <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-funnel me-1"></i> Brief lifecycle</h2>
+          <span class="small text-body-secondary">{{ briefs.total }} brief{{ briefs.total|pluralize }}</span>
+        </div>
+        <div class="card-body px-4 py-3">
+          {% for stage in funnel %}
+            {% if stage.conversion is not None %}
+              <div class="text-center small text-body-secondary my-1"><i class="bi bi-arrow-down-short"></i>{{ stage.conversion }}% moved on</div>
+            {% endif %}
+            <a href="{{ briefs_url }}?status={% if not forloop.first %}{{ stage.key }}{% endif %}" class="d-block text-decoration-none funnel-stage" title="{% if forloop.first %}{{ stage.count }} brief{{ stage.count|pluralize }} raised{% else %}{{ stage.count }} brief{{ stage.count|pluralize }} reached {{ stage.label }}{% endif %}; {{ stage.now }} {{ stage.status_label|lower }} now">
+              <div class="mx-auto rounded-3 px-3 py-2 d-flex justify-content-between align-items-center text-dark fw-semibold"
+                   style="width: max({{ stage.pct }}%, 9rem); background-color: {{ stage.color }};">
+                <span>{{ stage.label }}</span><span>{{ stage.count }} <span class="fw-normal small">· {{ stage.pct }}%</span></span>
+              </div>
+              <div class="text-center small text-body-secondary">{{ stage.now }} {{ stage.status_label|lower }} now</div>
+            </a>
+          {% endfor %}
+          <p class="small text-body-secondary mb-0 mt-3">Bars: how many briefs ever reached each stage (every brief starts as an idea, so the first bar is all raised; reaching Done counts as passing the earlier ones). Underneath: how many are in that status now, as on the graph.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-7">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100" id="brief-status-history">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center">
+          <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-graph-up me-1"></i> Briefs by status over time</h2>
+          <span class="small text-body-secondary">{% if over_time.step == 7 %}weekly{% else %}daily{% endif %}</span>
+        </div>
+        <div class="card-body px-4 py-3">
+          {% if over_time_chart %}
+            <div class="text-body-secondary">{{ over_time_chart }}</div>
+            <div class="d-flex flex-wrap gap-3 small mt-2">
+              {% for s in over_time.series %}
+                <a href="{{ briefs_url }}?status={{ s.key }}" class="text-decoration-none text-body-secondary">
+                  <i class="bi bi-circle-fill me-1" style="color: {{ s.color }}; font-size: .6rem;"></i>{{ s.label }} <span class="text-white">{{ s.now }}</span>
+                </a>
+              {% endfor %}
+            </div>
+          {% else %}
+            <p class="small text-body-secondary mb-0">No briefs yet.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4" id="changes-per-week">
+    <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center">
+      <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-bar-chart me-1"></i> Changes per week</h2>
+      <a class="small link-info text-decoration-none" href="{% url 'changelog' %}">Changelog <i class="bi bi-arrow-right"></i></a>
+    </div>
+    <div class="card-body px-4 py-3 text-info">{{ weekly_chart }}</div>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-md-6 col-xl-3">{% include "changelog/partials/top_list.html" with title="Busiest hosts" icon="bi-hdd-rack" rows=metrics.top_hosts param="host" %}</div>
+    <div class="col-md-6 col-xl-3">{% include "changelog/partials/top_list.html" with title="Busiest guests" icon="bi-box" rows=metrics.top_guests param="guest" %}</div>
+    <div class="col-md-6 col-xl-3">
+      {% if project %}{% include "changelog/partials/top_list.html" with title="Top categories" icon="bi-tags" rows=metrics.top_categories param="category" %}
+      {% else %}{% include "changelog/partials/top_list.html" with title="Top projects" icon="bi-collection" rows=metrics.top_projects param="" %}{% endif %}
+    </div>
+    <div class="col-md-6 col-xl-3">{% include "changelog/partials/top_list.html" with title="Logged by" icon="bi-robot" rows=metrics.top_sources param="source" %}</div>
+  </div>
+  </div>
+</div>
+{% endblock %}

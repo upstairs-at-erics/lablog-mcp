@@ -1,0 +1,92 @@
+{% comment %}System > Status, Database tab (SQLite only): file details, row counts, size history and largest tables. Params: database, size_history.{% endcomment %}
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+      <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center">
+        <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-database me-1"></i> SQLite</h2>
+        {% if database.ok %}<span class="badge text-bg-success">Reachable {{ database.ping_ms }} ms</span>
+        {% else %}<span class="badge text-bg-danger">Unreachable</span>{% endif %}
+      </div>
+      {% if database.error %}<div class="alert alert-danger rounded-0 mb-0 py-2 small">{{ database.error }}</div>{% endif %}
+      <table class="table table-sm table-striped mb-0">
+        <tbody>
+          {% include "partials/system_row.html" with label="SQLite" value=database.sqlite_version %}
+          {% include "partials/system_row.html" with label="Path" value=database.path path=True %}
+          {% include "partials/system_row.html" with label="Size" value=database.size %}
+          <tr>
+            <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">Journal</th>
+            <td class="pe-4">
+              {% if database.wal %}<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>WAL</span>
+              {% else %}<span class="text-warning">{{ database.journal_mode|default:"—" }}</span>{% endif %}
+            </td>
+          </tr>
+          <tr>
+            <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">Foreign keys</th>
+            <td class="pe-4">{% if database.foreign_keys %}<span class="text-success">on</span>{% else %}<span class="text-warning">off</span>{% endif %}</td>
+          </tr>
+          {% include "partials/system_row.html" with label="Page size" value=database.page_size %}
+          {% include "partials/system_row.html" with label="Pages" value=database.page_count %}
+          {% include "partials/system_row.html" with label="Free pages" value=database.freelist %}
+          <tr>
+            <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">Integrity</th>
+            <td class="pe-4">{% if database.integrity == "ok" %}<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>ok</span>{% else %}<span class="text-danger">{{ database.integrity|default:"—" }}</span>{% endif %}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+      <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-table me-1"></i> Rows</h2></div>
+      <table class="table table-sm table-striped mb-0">
+        <tbody>
+          {% include "partials/system_row.html" with label="Projects" value=database.counts.projects|stringformat:"s" %}
+          {% include "partials/system_row.html" with label="Categories" value=database.counts.categories|stringformat:"s" %}
+          {% include "partials/system_row.html" with label="Change entries" value=database.counts.changes|stringformat:"s" %}
+          {% include "partials/system_row.html" with label="Briefs" value=database.counts.briefs|stringformat:"s" %}
+          {% include "partials/system_row.html" with label="Brief notes" value=database.counts.notes|stringformat:"s" %}
+          {% include "partials/system_row.html" with label="API tokens" value=database.counts.tokens|stringformat:"s" %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100" id="db-size-card">
+      <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center">
+        <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-graph-up me-1"></i> Database size</h2>
+        {% if size_history.samples == 1 %}<span class="small text-body-secondary">{{ size_history.latest }}</span>
+        {% elif size_history.samples %}<span class="small text-body-secondary">{{ size_history.low }}–{{ size_history.high }}</span>{% endif %}
+      </div>
+      <div class="card-body px-4 py-3">
+        {% if size_history.chart %}
+          <div class="text-info">{{ size_history.chart }}</div>
+          <p class="small text-body-secondary mb-0 mt-1">
+            {{ size_history.samples }} hourly snapshots over {{ size_history.span }};
+            latest {{ size_history.latest }} on {{ size_history.last|date:"j M H:i" }}.
+          </p>
+        {% elif size_history.samples == 1 %}
+          <div class="display-6 text-info fw-semibold">{{ size_history.latest }}</div>
+          <p class="small text-body-secondary mb-0 mt-1">
+            First snapshot taken {{ size_history.last|date:"j M H:i" }}. The graph appears from the next hourly snapshot.
+          </p>
+        {% else %}
+          <p class="small text-body-secondary mb-0">No size snapshots yet. One is taken on the first visit each hour, or run <code>manage.py record_system_snapshot</code>.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100" id="top-tables-card">
+      <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center">
+        <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-table me-1"></i> Top tables sizes</h2>
+        {% if database.table_sizes %}
+          <a class="small link-info text-decoration-none" href="{% url 'system_tables' %}">All {{ database.table_sizes.tables|length }} tables <i class="bi bi-arrow-right"></i></a>
+        {% endif %}
+      </div>
+      {% include "changelog/partials/table_sizes.html" with tables=database.top_tables source=database.table_sizes.source %}
+    </div>
+  </div>
+</div>

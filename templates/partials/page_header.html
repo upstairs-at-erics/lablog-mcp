@@ -1,0 +1,12 @@
+{% load lablog %}{% comment %}Page title block. Params: icon (bootstrap-icons class), title, subtitle (optional), ref_obj (optional; its copyable ref badge leads the subtitle), margin (optional, default mb-4).{% endcomment %}
+<div class="d-flex align-items-center gap-3 {{ margin|default:'mb-4' }}">
+  <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-info-subtle text-info border border-info-subtle p-3" style="width: 56px; height: 56px;">
+    <i class="bi {{ icon }} fs-3"></i>
+  </div>
+  <div>
+    <h1 class="h3 fw-bold text-white mb-1">{{ title }}</h1>
+    {% if subtitle or ref_obj %}
+      <p class="text-body-secondary small mb-0">{% if ref_obj %}{% ref_badge ref_obj %} {% endif %}{{ subtitle }}</p>
+    {% endif %}
+  </div>
+</div>
