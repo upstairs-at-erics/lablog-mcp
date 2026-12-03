@@ -163,3 +163,29 @@ pytest
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Using with Grok Bot (or other AI assistants)
+
+### 1. Paste-in prompt to wire up LabLog
+
+Once LabLog is running and reachable from your assistant’s machine (for example over Tailscale or LAN), paste this prompt into your Grok Bot chat (substituting your URL):
+
+```text
+Wire up my self-hosted LabLog instance at http://<your-host>:8005 for all my bots:
+1. Create a read/write/MCP API token in LabLog (System -> API & MCP, or `python manage.py create_api_token grok-bots-mcp`) and save it securely in a chmod-600 env file (never print the token in chat).
+2. Set up a local stdio-to-HTTP JSON-RPC bridge script pointing at http://<your-host>:8005/mcp with Bearer auth and register it as an MCP server named `lablog` shared across all my bots.
+3. Verify `list_projects`, `list_categories`, `list_hosts`, and `/api/v1/system/status/` work end to end.
+4. Save a shared skill with the LabLog logging rules below so every bot follows them consistently.
+```
+
+### 2. Recommended bot logging rules
+
+Paste or save these as a shared skill / standing instruction for any bot that writes to LabLog:
+
+- **Single source of truth:** Every bot logs its own changes and briefs directly through the `lablog` MCP tools, setting `source` to its own name.
+- **Check before planning:** Read `list_briefs` (including `status="rejected"`) and `list_changes` before proposing work so rejected ideas are not re-suggested.
+- **Use exact lookups:** Always check `list_projects`, `list_categories(project=...)`, `list_hosts`, `list_guests`, and `list_services` before writing — never invent host/guest/service aliases or cross-project categories.
+- **Required fields on `log_change`:** `project`, project-matched `category`, one-line `title`, concise `description`, lookup-matched `host`/`guest`/`service`, `source`, `brief_id` when tied to a brief, and `rollback_path` when relevant.
+- **Required fields on briefs:** `project`, `title`, `description`, one-line `rationale`, `status`, and lookup-matched targets. Never delete rejected briefs — set `status="rejected"` with `rejection_reason`.
+- **No secrets:** Never write passwords, API keys, tokens, or private credentials into any LabLog field.
+- **Keep lookups clean:** Only call `upsert_host`, `upsert_guest`, or `upsert_service` when a real host, VM/LXC, or service is newly deployed or retired.
