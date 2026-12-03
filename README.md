@@ -15,6 +15,9 @@ LabLog stores everything in a single SQLite database. There is no extra data sto
 ### Briefs
 ![LabLog Briefs](docs/screenshots/briefs.png)
 
+### Brief detail
+![LabLog Brief detail](docs/screenshots/brief-detail.png)
+
 ## Features
 
 - **Changelog** — dated entries with project, category, host, guest, service, source, and a rollback path. Markdown is supported in descriptions.
