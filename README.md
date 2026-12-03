@@ -4,6 +4,17 @@ A self-hosted changelog and work-brief tracker for a homelab or small team. Reco
 
 LabLog stores everything in a single SQLite database. There is no extra data store to run.
 
+## Screenshots
+
+### Dashboard
+![LabLog Dashboard](docs/screenshots/dashboard.png)
+
+### Changelog
+![LabLog Changelog](docs/screenshots/changelog.png)
+
+### Briefs
+![LabLog Briefs](docs/screenshots/briefs.png)
+
 ## Features
 
 - **Changelog** — dated entries with project, category, host, guest, service, source, and a rollback path. Markdown is supported in descriptions.
