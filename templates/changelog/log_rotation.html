@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% load lablog bootstrap_icons %}
+{% block title %}Log Rotation · LabLog{% endblock %}
+{% block extra_head %}
+<style>
+  .retention-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: .15rem; max-width: 16rem; margin-inline: auto; user-select: none; pointer-events: none; }
+  .retention-cal > div { display: grid; place-items: center; font-size: .8rem; }
+  .retention-cal > .retention-day { aspect-ratio: 1; }
+  .retention-day.is-cutoff { background: var(--bs-info); color: #05212b; border-radius: 50%; font-weight: 700; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container py-5">
+  {% include "partials/page_header.html" with icon="bi-recycle" title="Log Rotation" subtitle="How long Logger keeps entries in Redis. Every stream is also capped near its MAXLEN safety limit." %}
+
+  {% if redis_error %}
+    <div class="alert alert-warning bg-warning-subtle border-warning-subtle rounded-4" role="alert"><i class="bi bi-exclamation-triangle-fill me-1"></i> {{ redis_error }}</div>
+  {% endif %}
+
+  <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+    <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-hourglass-split me-1"></i> Retention</h2></div>
+    <form method="post" id="retention-form">
+    {% csrf_token %}
+    <div class="card-body p-4">
+      <div class="row g-3 align-items-end">
+        <div class="col-lg-4">
+          <div class="d-flex align-items-center gap-2">
+            {% include "changelog/_field.html" with field=form.auto_trim_enabled %}
+            <button class="icon-bare text-info p-0 border-0 bg-transparent" type="button" data-bs-toggle="collapse" data-bs-target="#retention-explainer" aria-expanded="false" aria-controls="retention-explainer" title="Trim entries older than the retention period as new ones arrive." aria-label="Trim entries older than the retention period as new ones arrive.">{% md_icon "information-outline" size="1.3em" %}</button>
+          </div>
+        </div>
+        <div class="col-6 col-lg-2">{% include "changelog/_field.html" with field=form.retention_value %}</div>
+        <div class="col-6 col-lg-2">{% include "changelog/_field.html" with field=form.retention_unit %}</div>
+      </div>
+      <div class="collapse mt-3" id="retention-explainer">
+        <div class="card bg-body border-secondary-subtle mx-auto" style="max-width: 20rem;" aria-readonly="true">
+          <div class="card-header text-center fw-semibold py-2">{{ cutoff|date:"F Y" }}</div>
+          <div class="card-body py-3">
+            <div class="retention-cal small text-body-secondary" aria-hidden="true">
+              <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div>
+              {% for week in cutoff_weeks %}
+                {% for day in week %}
+                  {% if day %}<div class="retention-day{% if day == cutoff_day %} is-cutoff{% endif %}">{{ day }}</div>{% else %}<div></div>{% endif %}
+                {% endfor %}
+              {% endfor %}
+            </div>
+            <div class="text-center fw-semibold mt-2">{{ cutoff|date:"H:i" }}</div>
+            <p class="small text-body-secondary mb-0 mt-2">
+              Entries received before <strong class="text-light">{{ cutoff|date:"j M Y H:i" }}</strong> are expired.
+              Retention goes by when LabLog received an entry. Automatic trims run at most once a minute per stream.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+    </form>
+    <div class="card-footer bg-transparent border-secondary-subtle d-flex flex-wrap justify-content-between align-items-center gap-2 p-3">
+      <span class="small text-body-secondary">Cron: <code>python manage.py trim_logs</code></span>
+      <div class="d-flex flex-wrap gap-2">
+        <form method="post" action="{% url 'log_rotation_trim' %}" data-confirm="Remove every entry older than the retention period, in all log spaces?">
+          {% csrf_token %}
+          <button class="btn btn-outline-warning" type="submit"><i class="bi bi-scissors me-1"></i> Trim all logs now</button>
+        </form>
+        <button class="btn btn-info" type="submit" form="retention-form"><i class="bi bi-check-lg me-1"></i> Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between">
+          <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-database me-1"></i> Streams</h2>
+          <span class="small text-body-secondary">{{ total_entries }} entr{{ total_entries|pluralize:"y,ies" }}{% if trimmed_total is not None %} · last trim removed {{ trimmed_total }}{% endif %}</span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-striped align-middle mb-0" id="stream-sizes">
+            <thead>
+              <tr class="small">
+                <th class="ps-4 fw-normal" aria-sort="{% if sort == 'space' %}ascending{% elif sort == '-space' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'space' or sort == '-space' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.space }}">Log space {% md_icon sort_icon.space size="1em" %}</a></th>
+                <th class="fw-normal" aria-sort="{% if sort == 'project' %}ascending{% elif sort == '-project' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'project' or sort == '-project' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.project }}">Project {% md_icon sort_icon.project size="1em" %}</a></th>
+                <th class="fw-normal text-end" aria-sort="{% if sort == 'entries' %}ascending{% elif sort == '-entries' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'entries' or sort == '-entries' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.entries }}">Entries {% md_icon sort_icon.entries size="1em" %}</a></th>
+                <th class="fw-normal" aria-sort="{% if sort == 'oldest' %}ascending{% elif sort == '-oldest' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'oldest' or sort == '-oldest' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.oldest }}">Oldest {% md_icon sort_icon.oldest size="1em" %}</a></th>
+                <th class="fw-normal" aria-sort="{% if sort == 'newest' %}ascending{% elif sort == '-newest' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'newest' or sort == '-newest' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.newest }}">Newest {% md_icon sort_icon.newest size="1em" %}</a></th>
+                <th class="fw-normal text-end pe-4" aria-sort="{% if sort == 'trimmed' %}ascending{% elif sort == '-trimmed' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'trimmed' or sort == '-trimmed' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.trimmed }}">Trimmed {% md_icon sort_icon.trimmed size="1em" %}</a></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in rows %}
+                <tr>
+                  <td class="ps-4"><a class="text-white" href="{% url 'log_view' row.space.slug %}">{{ row.space.name }}</a> <code class="small">{{ row.space.slug }}</code></td>
+                  <td>{% color_badge row.space.project %}</td>
+                  <td class="text-end">{% if row.length is None %}?{% else %}{{ row.length }}{% endif %}</td>
+                  <td class="small text-body-secondary text-nowrap">{{ row.oldest|date:"j M Y H:i"|default:"—" }}</td>
+                  <td class="small text-body-secondary text-nowrap">{{ row.newest|date:"j M Y H:i"|default:"—" }}</td>
+                  <td class="text-end pe-4">{% if row.trimmed is None %}<span class="text-body-secondary">—</span>{% else %}{{ row.trimmed }}{% endif %}</td>
+                </tr>
+              {% empty %}
+                <tr><td colspan="6" class="text-center small text-body-secondary py-4">No log spaces yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+  </div>
+</div>
+{% endblock %}

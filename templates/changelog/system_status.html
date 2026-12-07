@@ -2,7 +2,7 @@
 {% block title %}System Status · LabLog{% endblock %}
 {% block content %}
 <div class="container py-5">
-  {% include "partials/page_header.html" with icon="bi-activity" title="Status" subtitle="The app, the machine it runs on and its SQLite database." %}
+  {% include "partials/page_header.html" with icon="bi-activity" title="Status" subtitle="The app, the machine it runs on, its SQLite database and the Redis streams behind Logger." %}
 
   <ul class="nav nav-tabs border-secondary-subtle mb-4" role="tablist" data-remember-tab="lablog_system_tab">
     {% for tab in tabs %}
@@ -19,6 +19,8 @@
       <div class="tab-pane fade{% if tab.active %} show active{% endif %}" id="system-{{ tab.key }}" role="tabpanel">
         {% if tab.key == "platform" %}{% include "changelog/partials/system_platform.html" %}
         {% elif tab.key == "database" %}{% include "changelog/partials/system_database.html" %}
+        {% elif tab.key == "redis" %}{% include "changelog/partials/system_redis.html" %}
+        {% elif tab.key == "performance" %}{% include "changelog/partials/system_performance.html" %}
         {% elif tab.key == "api" %}{% include "changelog/partials/system_api.html" %}{% endif %}
       </div>
     {% endfor %}

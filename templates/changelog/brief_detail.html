@@ -1,13 +1,20 @@
 {% extends "base.html" %}
 {% load lablog %}
 {% block title %}{{ brief.ref }} {{ brief.title }} · Briefs · LabLog{% endblock %}
+{% block extra_head %}
+<style>
+  .collapse-pin .bi { transition: transform .15s ease; }
+  .collapse-pin[aria-expanded="false"] .bi { transform: rotate(180deg); }
+</style>
+{% endblock %}
 {% block content %}
 <div class="container py-5" style="max-width: 1100px;">
   <a href="{% url 'brief_list' %}" class="small text-body-secondary text-decoration-none"><i class="bi bi-arrow-left me-1"></i>All briefs</a>
+  {% live_marker "briefs,changes" %}
 
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mt-2 mb-3">
     <div>
-      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <div id="brief-status" class="d-flex flex-wrap align-items-center gap-2 mb-2" data-live-part data-brief-status="{{ brief.status }}">
         {% ref_badge brief %} {% status_badge brief %} {% priority_badge brief %} {% focus_url brief.project "brief_list" as url %}{% color_badge brief.project "bi-folder2" url %}
       </div>
       <h1 class="h3 fw-bold text-white mb-1">{{ brief.title }}</h1>
@@ -22,7 +29,7 @@
         {% if brief.status != "done" %}
           <button class="btn btn-sm btn-success" type="button" data-bs-toggle="modal" data-bs-target="#completeModal"><i class="bi bi-check2-circle me-1"></i> Mark Done &amp; Log Change</button>
         {% endif %}
-        <form method="post" action="{% url 'brief_delete' brief.slug %}" data-confirm="Delete this brief and all its notes?">
+        <form method="post" action="{% url 'brief_delete' brief.slug %}" data-confirm="Delete this brief, its notes, and its prompts and their versions?">
           {% csrf_token %}
           <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-trash me-1"></i> Delete</button>
         </form>
@@ -46,47 +53,65 @@
   {% endif %}
 
   {% if form %}
-  <form method="post">
+  <form method="post" id="brief-form">
     {% csrf_token %}
     <div class="row g-4 mb-4">
-      <div class="col-lg-7">
-        <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
+      <div class="col-12">
+        <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+          <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex align-items-center gap-2">
+            <h2 class="h6 fw-bold text-white mb-0 flex-shrink-0"><i class="bi bi-tags me-1"></i> Tagging</h2>
+            <div id="tagging-summary" class="d-flex flex-wrap gap-1 min-w-0">
+              {% name_chips "brief_list" "host" brief.host "bi-hdd-rack" "" "badge text-bg-dark border border-secondary-subtle" %}
+              {% name_chips "brief_list" "guest" brief.guest "bi-box" "" "badge text-bg-dark border border-secondary-subtle" %}
+              {% if brief.service %}{% filter_url "brief_list" service=brief.service as url %}{% filter_chip url brief.service "bi-gear-wide-connected" "" "badge text-bg-dark border border-secondary-subtle" %}{% endif %}
+            </div>
+            <button class="btn btn-sm btn-link text-body-secondary collapse-pin p-0 ms-auto flex-shrink-0" type="button" data-bs-toggle="collapse" data-bs-target="#brief-tagging" aria-expanded="false" aria-controls="brief-tagging" title="Show or hide tagging">
+              <i class="bi bi-chevron-up" aria-hidden="true"></i>
+            </button>
+          </div>
+          <div class="collapse" id="brief-tagging">
+            <div class="card-body p-4">{% include "changelog/_brief_fields.html" with part="tags" %}</div>
+          </div>
+        </div>
+        <script>
+          (function () {
+            var open = false;
+            try { open = localStorage.getItem("lablog_brief_tagging_open") === "1"; } catch (err) { open = false; }
+            if (!open) return;
+            var panel = document.getElementById("brief-tagging");
+            var toggle = document.querySelector('[aria-controls="brief-tagging"]');
+            if (panel) panel.classList.add("show");
+            if (toggle) toggle.setAttribute("aria-expanded", "true");
+          })();
+        </script>
+      </div>
+      <div class="col-12">
+        <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
           <div class="card-header bg-transparent border-secondary-subtle py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-file-text me-1"></i> Description</h2>
+            <div class="d-flex flex-wrap align-items-baseline gap-3 min-w-0">
+              <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-file-text me-1"></i> Description</h2>
+              <span class="small text-body-secondary text-nowrap">created: {{ brief.created_at|hr_ago }}</span>
+              <span id="brief-updated" class="small text-body-secondary text-nowrap">updated: {{ brief.updated_at|hr_ago }}</span>
+              <span id="brief-autosave-error" class="small text-danger"></span>
+            </div>
             <div class="d-flex align-items-center gap-2">
               <label class="small text-body-secondary mb-0" for="{{ form.source.id_for_label }}">Source</label>
               <div style="max-width: 12rem;">{{ form.source }}</div>
               {% for e in form.source.errors %}<span class="small text-danger">{{ e }}</span>{% endfor %}
             </div>
           </div>
-          <div class="card-body p-4">{% include "changelog/_brief_fields.html" with part="main" %}</div>
-          <div class="card-footer bg-transparent border-secondary-subtle d-flex justify-content-end gap-2 p-3">
-            <a class="btn btn-outline-secondary" href="{% url 'brief_detail' brief.slug %}">Reset</a>
-            <button class="btn btn-info" type="submit"><i class="bi bi-check-lg me-1"></i> Save</button>
-          </div>
-        </div>
-      </div>
-      <div class="col-lg-5">
-        <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100">
-          <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-tags me-1"></i> Tagging</h2></div>
-          <div class="card-body p-4">{% include "changelog/_brief_fields.html" with part="tags" %}</div>
+          <div class="card-body p-4">{% include "changelog/_brief_fields.html" with part="main" description_modal=1 live_fields=1 %}</div>
         </div>
       </div>
     </div>
   </form>
 
   <div class="mb-4">{% include "changelog/_brief_changes_card.html" %}</div>
+  <div class="mb-4">{% include "changelog/_brief_prompts_card.html" %}</div>
   {% include "changelog/_brief_notes_card.html" %}
   {% else %}
   <div class="row g-4">
     <div class="col-lg-7">
-      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
-        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-file-text me-1"></i> Brief</h2></div>
-        <div class="card-body p-4 markdown-body">
-          {% if brief.description %}{{ brief.description|markdown }}{% else %}<span class="text-body-secondary">No description.</span>{% endif %}
-        </div>
-      </div>
-
       {% if brief.rationale %}
       <div class="card bg-body-tertiary border-info-subtle rounded-4 shadow-sm mb-4" id="brief-rationale">
         <div class="card-header bg-transparent border-info-subtle py-3 px-4"><h2 class="h6 fw-bold text-info mb-0"><i class="bi bi-lightbulb me-1"></i> Rationale</h2></div>
@@ -94,7 +119,15 @@
       </div>
       {% endif %}
 
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-file-text me-1"></i> Brief</h2></div>
+        <div class="card-body p-4 markdown-body">
+          {% if brief.description %}{{ brief.description|markdown }}{% else %}<span class="text-body-secondary">No description.</span>{% endif %}
+        </div>
+      </div>
+
       {% include "changelog/_brief_changes_card.html" %}
+      <div class="mt-4">{% include "changelog/_brief_prompts_card.html" %}</div>
     </div>
     <div class="col-lg-5">{% include "changelog/_brief_notes_card.html" %}</div>
   </div>
@@ -133,6 +166,7 @@
 {% endblock %}
 {% block extra_scripts %}
 {% if form %}{% include "changelog/_brief_scripts.html" %}{% endif %}
+{% include "changelog/_prompt_text_script.html" %}
 <script>
   (function () {
     const status = document.getElementById("note_status");

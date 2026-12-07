@@ -1,0 +1,102 @@
+{% load lablog %}
+<article class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm{% if show_meta %} mb-3{% endif %}" data-prompt-card data-prompt-key="{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" data-entry="{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}">
+  <div class="card-header bg-transparent border-secondary-subtle py-3 px-4">
+    <div class="d-flex align-items-start gap-2">
+      <div class="me-auto min-w-0">
+        <h3 class="h6 fw-bold text-white mb-0">{{ text|first_line }}</h3>
+        {% if show_meta %}
+          <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+            {% ref_badge prompt %}
+            <a class="text-white fw-semibold" href="{% url 'prompt_detail' prompt.ref %}">{{ prompt.title }}</a>
+            <span data-prompt-status-badge="{{ prompt.ref }}" data-brief-ref="{{ prompt.brief.ref }}">{% prompt_status_badge prompt.status %}</span>
+            {% if prompt.applied_version %}
+              <a class="badge text-bg-success" data-prompt-applied="{{ prompt.ref }}" href="{% url 'prompt_list' %}?applied=true&amp;brief={{ prompt.brief.ref }}">Applied v{{ prompt.applied_version }}{% if prompt.applied_at %}, {{ prompt.applied_at|date:"j M Y" }}{% endif %}</a>
+            {% endif %}
+            {% if prompt.target %}<span class="badge text-bg-dark border border-secondary-subtle font-monospace">{{ prompt.target }}</span>{% endif %}
+            {% if prompt.target_path %}<span class="badge text-bg-dark border border-secondary-subtle font-monospace">{{ prompt.target_path }}</span>{% endif %}
+            <span class="small text-body-secondary">{{ prompt.version_count }} version{{ prompt.version_count|pluralize }}</span>
+            <a class="small" href="{% url 'prompt_detail' prompt.ref %}">Versions</a>
+            {% if user.is_authenticated %}<a class="small" href="{% url 'prompt_version_add' prompt.ref %}">New version</a>{% endif %}
+          </div>
+        {% elif show_latest %}
+          <div class="small text-body-secondary mt-1">Latest · {{ latest.ref }}</div>
+        {% endif %}
+      </div>
+      <div class="d-flex align-items-center gap-2 flex-shrink-0">
+        {% if user.is_authenticated and version_number %}
+          {% prompt_status_choices as status_choices %}
+          <div class="d-flex align-items-center gap-1" data-prompt-status-wrap>
+            <label class="visually-hidden" for="prompt-status-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}">Status</label>
+            {% include "changelog/_live_mark.html" %}
+            <select id="prompt-status-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" class="form-select form-select-sm prompt-status prompt-status-{{ status_key }}" data-prompt-status data-prompt-ref="{{ prompt.ref }}" data-status-url="{% url 'prompt_version_status' prompt.ref version_number %}">
+              {% for key, label in status_choices %}
+                <option value="{{ key }}"{% if key == status_key %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+            <span class="prompt-status-spin spinner-border spinner-border-sm text-info" hidden></span>
+            <span class="prompt-status-saved small text-success" hidden>Saved</span>
+            <span class="prompt-status-error small text-danger"></span>
+          </div>
+        {% endif %}
+        <div class="btn-group btn-group-sm" role="group" aria-label="Raw or rendered">
+          <input class="btn-check" type="radio" name="prompt-view-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" id="prompt-raw-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" value="raw" checked data-prompt-mode>
+          <label class="btn btn-outline-light" for="prompt-raw-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}">Raw</label>
+          <input class="btn-check" type="radio" name="prompt-view-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" id="prompt-rendered-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" value="rendered" data-prompt-mode>
+          <label class="btn btn-outline-light" for="prompt-rendered-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}">Rendered</label>
+        </div>
+        {% if user.is_authenticated %}
+          <button type="button" class="btn btn-sm btn-outline-light" data-bs-toggle="modal" data-bs-target="#prompt-edit-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}"><i class="bi bi-pencil me-1"></i>Edit</button>
+        {% endif %}
+        <button type="button" class="btn btn-sm btn-outline-light" data-copy-target="#prompt-text-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}"><i class="bi bi-clipboard me-1"></i>Copy</button>
+        {% if download %}<a class="btn btn-sm btn-outline-light" href="{{ raw_url }}?download=1">Download</a>{% endif %}
+        <button class="btn btn-sm btn-link text-body-secondary collapse-pin p-0 flex-shrink-0" type="button" data-bs-toggle="collapse" data-bs-target="#prompt-body-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" aria-expanded="false" aria-controls="prompt-body-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" title="Show or hide this prompt">
+          <i class="bi bi-chevron-up" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="collapse" id="prompt-body-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" data-open-key="lablog_prompt_open_{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}">
+    <div class="card-body px-4 pt-0">
+      <pre class="prompt-text mb-0" data-prompt-pane="raw" data-url="{{ raw_url }}"></pre>
+      <div class="markdown-body" hidden data-prompt-pane="rendered" data-url="{{ rendered_url }}"></div>
+    </div>
+  </div>
+</article>
+{% if user.is_authenticated %}
+<div class="modal fade" id="prompt-edit-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" tabindex="-1" aria-hidden="true" data-prompt-edit-modal>
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <form method="post" action="{% url 'prompt_version_add' prompt.ref %}" class="modal-content bg-body-tertiary border-secondary-subtle" data-prompt-edit{% if stay %} data-prompt-stay="1"{% endif %}>
+      {% csrf_token %}
+      <div class="modal-header border-secondary-subtle">
+        <h2 class="modal-title h5"><i class="bi bi-pencil me-1"></i> Edit raw</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <label class="h6 fw-bold text-white mb-2" for="prompt-edit-text-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}">Raw</label>
+        <textarea class="form-control font-monospace" rows="16" id="prompt-edit-text-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}" name="text">{{ text }}</textarea>
+        <input type="hidden" name="author" value="{% firstof prompt.latest.author latest.author version.author 'operator' %}">
+        <input type="hidden" name="status" value="draft">
+        <input type="hidden" name="change_summary" value="">
+        <p class="small text-danger mt-2 mb-0" data-prompt-edit-error></p>
+      </div>
+      <div class="modal-footer border-secondary-subtle">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-info"><i class="bi bi-check-lg me-1"></i> Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+<script>
+  (function () {
+    var key = "lablog_prompt_open_{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}";
+    var stored = null;
+    try { stored = localStorage.getItem(key); } catch (err) { stored = null; }
+    if (stored !== "1") return;
+    var panel = document.getElementById("prompt-body-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}");
+    var toggle = document.querySelector('[aria-controls="prompt-body-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}"]');
+    if (panel) panel.classList.add("show");
+    if (toggle) toggle.setAttribute("aria-expanded", "true");
+  })();
+</script>
+<textarea readonly class="prompt-offscreen" id="prompt-text-{{ box_id }}{% if box_suffix %}-v{{ box_suffix }}{% endif %}">{{ text }}</textarea>

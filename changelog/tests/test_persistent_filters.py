@@ -78,7 +78,7 @@ def test_changelog_sort_oldest(browser, homelab):
 
 def test_saved_filters_survive_login(client, user, change):
     client.get("/", {"q": "VLAN"})
-    client.post("/accounts/login/", {"username": "alice", "password": "correct-horse-battery"})
+    client.post("/accounts/login/", {"username": "mark", "password": "correct-horse-battery"})
     assert "q=VLAN" in client.get("/")["Location"]
 
 

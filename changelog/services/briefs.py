@@ -5,10 +5,10 @@ status, which is recorded on the note as `old → new`), and the one-step "done 
 
 from datetime import date
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from changelog.defaults import default_author
 from changelog.models import Brief, BriefNote, ChangeEntry
 from changelog.namelists import names_input
 from changelog.services.lookups import (
@@ -18,6 +18,7 @@ from changelog.services.lookups import (
     canonical_service,
     resolve_category,
     resolve_project,
+    resolve_prompt_version,
 )
 
 STATUS_KEYS = {key for key, _ in Brief.Status.choices}
@@ -66,9 +67,8 @@ def _apply_status(brief, status, rejection_reason):
 
 
 @transaction.atomic
-def add_note(brief, body="", *, author=None, status=None, rejection_reason=""):
+def add_note(brief, body="", *, author="operator", status=None, rejection_reason=""):
     """Append a timestamped note; with `status`, also move the brief and record the change on the note."""
-    author = author or default_author()
     body = (body or "").strip()
     status_change = ""
     if status:
@@ -78,7 +78,7 @@ def add_note(brief, body="", *, author=None, status=None, rejection_reason=""):
         raise WorkflowError("A note needs a body or a status change.")
     if not body:
         body = f"Status changed to **{brief.get_status_display()}**."
-    note = BriefNote.objects.create(brief=brief, body=body, author=author or default_author(), status_change=status_change)
+    note = BriefNote.objects.create(brief=brief, body=body, author=author or "operator", status_change=status_change)
     if not status_change:
         Brief.objects.filter(pk=brief.pk).update(updated_at=timezone.now())
     return note
@@ -95,10 +95,10 @@ def apply_names(entry, data):
     return changed
 
 
-def create_change(*, project, title, description="", entry_date=None, category=None, brief=None, **extra):
+def create_change(*, project, title, description="", entry_date=None, category=None, brief=None, prompt_version=None, **extra):
     """
     A ChangeEntry from loose input: project/category by id, slug or name; brief by instance; hosts and
-    guests as `host="node-1"` / `hosts=["node-1", "node-2"]` (each snapped to its lookup row's name).
+    guests as `host="pve1"` / `hosts=["pve1", "pve2"]` (each snapped to its lookup row's name).
     """
     try:
         project = resolve_project(project)
@@ -119,24 +119,34 @@ def create_change(*, project, title, description="", entry_date=None, category=N
         **fields,
     )
     apply_names(entry, extra)
-    entry.save()
+    if prompt_version not in (None, ""):
+        try:
+            entry.prompt_version = prompt_version if hasattr(prompt_version, "prompt_id") else resolve_prompt_version(prompt_version)
+        except LookupFailed as exc:
+            raise WorkflowError(str(exc)) from exc
+    try:
+        entry.save()
+    except ValidationError as exc:
+        messages = []
+        for errs in getattr(exc, "message_dict", {}).values():
+            messages.extend(errs if isinstance(errs, list) else [errs])
+        raise WorkflowError(" ".join(messages) or str(exc)) from exc
     return entry
 
 
 @transaction.atomic
-def complete_brief(brief, *, note="", author=None, log_change=True, change=None):
+def complete_brief(brief, *, note="", author="operator", log_change=True, change=None):
     """
-    Set `brief` to done, append a completion note and (by default) a linked ChangeEntry, all or nothing.
+    Mark `brief` done, append a completion note and (by default) a linked ChangeEntry, all or nothing.
     `change` may override title/description/category/entry_date/host(s)/guest(s)/service/source/rollback_path;
     the change otherwise carries every host and guest on the brief.
     Returns (brief, note, change_entry_or_None).
     """
-    author = author or default_author()
     change = dict(change or {})
     status_change = _apply_status(brief, Brief.Status.DONE, "")
     brief.save()
-    body = (note or "").strip() or "Completed."
-    note_obj = BriefNote.objects.create(brief=brief, body=body, author=author or default_author(), status_change=status_change)
+    body = (note or "").strip() or "Marked done."
+    note_obj = BriefNote.objects.create(brief=brief, body=body, author=author or "operator", status_change=status_change)
     entry = None
     if log_change:
         entry = create_change(
@@ -155,9 +165,8 @@ def complete_brief(brief, *, note="", author=None, log_change=True, change=None)
     return brief, note_obj, entry
 
 
-def update_status(brief, status, *, note="", author=None, rejection_reason="", log_change=False, change_category=None):
+def update_status(brief, status, *, note="", author="operator", rejection_reason="", log_change=False, change_category=None):
     """Move a brief to any status; `done` goes through complete_brief so a change can be logged with it."""
-    author = author or default_author()
     _check_status(status)
     if status == Brief.Status.DONE:
         _brief, note_obj, entry = complete_brief(

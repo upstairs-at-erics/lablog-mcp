@@ -1,8 +1,25 @@
+from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.urls import reverse
 from rest_framework import serializers
 
-from changelog.defaults import default_author
-
-from changelog.models import Brief, BriefNote, Category, ChangeEntry, Guest, Host, Project, Service
+from changelog.models import (
+    DEFAULT_LOG_APPNAME,
+    LOG_SLUG_LENGTH,
+    RESERVED_LOG_SLUGS,
+    Brief,
+    BriefNote,
+    Category,
+    ChangeEntry,
+    Guest,
+    Host,
+    LogSpace,
+    Milestone,
+    Project,
+    PromptVersion,
+    Service,
+    log_slug_validator,
+)
 from changelog.namelists import join_names, names_input, split_names
 from changelog.services import briefs as workflow
 from changelog.services.lookups import (
@@ -12,6 +29,7 @@ from changelog.services.lookups import (
     resolve_category,
     resolve_host,
     resolve_project,
+    resolve_prompt_version,
 )
 
 
@@ -130,7 +148,7 @@ class GuestSerializer(NamedLookupSerializer):
 class NameListField(serializers.Field):
     """
     Hosts / guests. Writes take one name, a comma-separated string or a list of names; reads give the
-    stored summary text (`"node-1, node-2"`), or the list when `as_list`.
+    stored summary text (`"pve1, pve2"`), or the list when `as_list`.
     """
 
     def __init__(self, *, as_list=False, **kwargs):
@@ -184,7 +202,7 @@ class CategorySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Category
-        fields = ["id", "project", "project_name", "name", "slug", "color", "sort_order"]
+        fields = ["id", "project", "project_name", "name", "slug", "description", "color", "sort_order"]
         read_only_fields = ["id"]
         validators = []
 
@@ -208,12 +226,15 @@ class ChangeEntrySerializer(TaggedEntryFields, serializers.ModelSerializer):
     category_name = serializers.CharField(source="category.name", read_only=True, default=None)
     brief = LooseRef(required=False, allow_null=True)
     brief_ref = serializers.CharField(source="brief.ref", read_only=True, default=None)
+    prompt_version = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    prompt_ref = serializers.SerializerMethodField()
     url = serializers.CharField(source="get_absolute_url", read_only=True)
 
     class Meta:
         model = ChangeEntry
         fields = [
-            "id", "ref", "project", "project_name", "category", "category_name", "brief", "brief_ref", "entry_date", "title",
+            "id", "ref", "project", "project_name", "category", "category_name", "brief", "brief_ref",
+            "prompt_version", "prompt_ref", "entry_date", "title",
             "description", "guest", "host", "guests", "hosts", "service", "source", "rollback_path", "external_ref",
             "created_at", "updated_at", "url",
         ]
@@ -235,7 +256,129 @@ class ChangeEntrySerializer(TaggedEntryFields, serializers.ModelSerializer):
                 attrs["brief"] = resolve_brief(raw) if raw not in (None, "") else None
             except LookupFailed as exc:
                 raise serializers.ValidationError({"brief": str(exc)}) from exc
+        if "prompt_version" in attrs:
+            raw = attrs["prompt_version"]
+            try:
+                attrs["prompt_version"] = resolve_prompt_version(raw) if raw not in (None, "") else None
+            except LookupFailed as exc:
+                raise serializers.ValidationError({"prompt_version": str(exc)}) from exc
+        version = attrs["prompt_version"] if "prompt_version" in attrs else getattr(self.instance, "prompt_version", None)
+        brief = attrs["brief"] if "brief" in attrs else getattr(self.instance, "brief", None)
+        project = attrs.get("project") or (self.instance.project if self.instance else None)
+        if version is not None:
+            prompt_brief = version.prompt.brief
+            if brief is not None and brief.pk != prompt_brief.pk:
+                raise serializers.ValidationError({"prompt_version": "that prompt belongs to a different brief"})
+            if project is not None and prompt_brief.project_id != project.pk:
+                raise serializers.ValidationError({
+                    "prompt_version": (
+                        f"Brief '{prompt_brief.ref}' belongs to {prompt_brief.project.name}, not {project.name}. "
+                        "Clear the prompt version or link a prompt on a brief in the new project."
+                    ),
+                })
+            if brief is None:
+                attrs["brief"] = prompt_brief
         return normalize_lookups(attrs)
+
+    def get_prompt_ref(self, obj):
+        version = obj.prompt_version
+        return version.prompt.ref if version is not None else None
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        version = instance.prompt_version
+        data["prompt_version"] = version.ref if version is not None else None
+        return data
+
+
+class MilestoneSerializer(serializers.ModelSerializer):
+    ref = serializers.CharField(read_only=True)
+    project = ProjectRef()
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    url = serializers.CharField(source="get_absolute_url", read_only=True)
+
+    class Meta:
+        model = Milestone
+        fields = [
+            "id", "ref", "project", "project_name", "milestone_date", "title", "notes", "source",
+            "created_at", "updated_at", "url",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate_title(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Title is required.")
+        return value
+
+
+class LogSpaceSerializer(serializers.ModelSerializer):
+    """`entry_count` comes from Redis: pass `entry_counts` ({slug: n}) in the context, else it is looked up (None if Redis is down)."""
+
+    ref = serializers.CharField(read_only=True)
+    project = ProjectRef()
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    slug = serializers.CharField(required=False, allow_blank=True, max_length=LOG_SLUG_LENGTH)
+    stream_key = serializers.CharField(read_only=True)
+    ingest_url = serializers.SerializerMethodField()
+    entry_count = serializers.SerializerMethodField()
+    open_failure_count = serializers.SerializerMethodField()
+    url = serializers.CharField(source="get_absolute_url", read_only=True)
+
+    class Meta:
+        model = LogSpace
+        fields = [
+            "id", "ref", "project", "project_name", "name", "slug", "description", "default_appname", "is_active",
+            "stream_key", "ingest_url", "entry_count", "open_failure_count", "created_at", "updated_at", "url",
+        ]
+        read_only_fields = ["id", "created_at", "updated_at"]
+
+    def validate_slug(self, value):
+        if self.instance is not None:
+            if value != self.instance.slug:
+                raise serializers.ValidationError("The slug is fixed once created (scripts' webhook URLs use it).")
+            return value
+        value = value.strip().lower()
+        if not value:
+            return ""
+        if value in RESERVED_LOG_SLUGS:
+            raise serializers.ValidationError(f"'{value}' is reserved; pick another slug.")
+        try:
+            log_slug_validator(value)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.messages) from exc
+        if LogSpace.objects.filter(slug=value).exists():
+            raise serializers.ValidationError("A log space with that slug already exists.")
+        return value
+
+    def create(self, validated_data):
+        validated_data["default_appname"] = (validated_data.get("default_appname") or "").strip() or DEFAULT_LOG_APPNAME
+        return super().create(validated_data)
+
+    def get_ingest_url(self, obj):
+        path = reverse("log_ingest", args=[obj.slug])
+        request = self.context.get("request")
+        return request.build_absolute_uri(path) if request else path
+
+    def get_entry_count(self, obj):
+        if "entry_counts" in self.context:
+            return self.context["entry_counts"].get(obj.slug)
+        from changelog.services.logs import LogError, stream_lengths
+
+        try:
+            return stream_lengths([obj.slug]).get(obj.slug)
+        except LogError:
+            return None
+
+    def get_open_failure_count(self, obj):
+        if "open_failures" in self.context:
+            return self.context["open_failures"].get(obj.slug)
+        from changelog.services.logs import LogError, open_failure_counts
+
+        try:
+            return open_failure_counts([obj.slug]).get(obj.slug, 0)
+        except LogError:
+            return None
 
 
 class BriefNoteSerializer(serializers.ModelSerializer):
@@ -250,6 +393,7 @@ class BriefSerializer(TaggedEntryFields, serializers.ModelSerializer):
     slug = serializers.SlugField(required=False, max_length=200)
     ref = serializers.CharField(read_only=True)
     note_count = serializers.IntegerField(source="notes.count", read_only=True)
+    prompt_count = serializers.IntegerField(source="prompts.count", read_only=True)
     url = serializers.CharField(source="get_absolute_url", read_only=True)
 
     class Meta:
@@ -257,7 +401,7 @@ class BriefSerializer(TaggedEntryFields, serializers.ModelSerializer):
         fields = [
             "id", "ref", "project", "project_name", "title", "slug", "status", "priority", "description",
             "rationale", "rejection_reason", "guest", "host", "guests", "hosts", "service", "source", "external_ref",
-            "created_at", "updated_at", "completed_at", "note_count", "url",
+            "created_at", "updated_at", "completed_at", "note_count", "prompt_count", "url",
         ]
         read_only_fields = ["id", "created_at", "updated_at", "completed_at"]
 
@@ -280,9 +424,31 @@ class BriefSerializer(TaggedEntryFields, serializers.ModelSerializer):
 class BriefDetailSerializer(BriefSerializer):
     notes = BriefNoteSerializer(many=True, read_only=True)
     changes = serializers.SerializerMethodField()
+    prompts = serializers.SerializerMethodField()
 
     class Meta(BriefSerializer.Meta):
-        fields = BriefSerializer.Meta.fields + ["notes", "changes"]
+        fields = BriefSerializer.Meta.fields + ["notes", "changes", "prompts"]
+
+    def get_prompts(self, obj):
+        from django.urls import reverse
+
+        rows = []
+        for prompt in obj.prompts.select_related("brief__project").with_version_state():
+            applied_at = prompt.applied_at
+            rows.append({
+                "ref": prompt.ref,
+                "title": prompt.title,
+                "target": prompt.target,
+                "target_path": prompt.target_path,
+                "latest_version": prompt.latest_version,
+                "status": prompt.status,
+                "applied_version": prompt.applied_version,
+                "applied_at": applied_at.isoformat() if applied_at else None,
+                "version_count": prompt.version_count,
+                "url": reverse("prompt_detail", args=[prompt.ref]),
+                "raw_url": reverse("prompt_raw", args=[prompt.ref]),
+            })
+        return rows
 
     def get_changes(self, obj):
         return [
@@ -293,14 +459,14 @@ class BriefDetailSerializer(BriefSerializer):
 
 class NoteInputSerializer(serializers.Serializer):
     body = serializers.CharField(required=False, allow_blank=True, default="")
-    author = serializers.CharField(required=False, allow_blank=True, default=default_author, max_length=120)
+    author = serializers.CharField(required=False, allow_blank=True, default="operator", max_length=120)
     status = serializers.ChoiceField(choices=Brief.Status.choices, required=False, allow_blank=True)
     rejection_reason = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class CompleteInputSerializer(serializers.Serializer):
     note = serializers.CharField(required=False, allow_blank=True, default="")
-    author = serializers.CharField(required=False, allow_blank=True, default=default_author, max_length=120)
+    author = serializers.CharField(required=False, allow_blank=True, default="operator", max_length=120)
     log_change = serializers.BooleanField(required=False, default=True)
     title = serializers.CharField(required=False, allow_blank=True, max_length=200)
     description = serializers.CharField(required=False, allow_blank=True)
@@ -313,3 +479,57 @@ class CompleteInputSerializer(serializers.Serializer):
     service = serializers.CharField(required=False, allow_blank=True)
     source = serializers.CharField(required=False, allow_blank=True)
     rollback_path = serializers.CharField(required=False, allow_blank=True)
+
+
+def _prompt_text():
+    return serializers.CharField(max_length=settings.LABLOG_PROMPT_MAX_CHARS, trim_whitespace=False)
+
+
+class PromptWriteSerializer(serializers.Serializer):
+    brief = serializers.CharField()
+    title = serializers.CharField(max_length=200)
+    text = _prompt_text()
+    target = serializers.CharField(required=False, allow_blank=True, default="", max_length=200)
+    target_path = serializers.CharField(required=False, allow_blank=True, default="", max_length=300)
+    change_summary = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
+    author = serializers.CharField(required=False, allow_blank=True, default="operator", max_length=120)
+    source = serializers.CharField(required=False, allow_blank=True, default="", max_length=120)
+    status = serializers.ChoiceField(choices=PromptVersion.Status.choices, required=False, default=PromptVersion.Status.DRAFT)
+
+
+class PromptVersionWriteSerializer(serializers.Serializer):
+    text = _prompt_text()
+    change_summary = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
+    author = serializers.CharField(required=False, allow_blank=True, default="operator", max_length=120)
+    status = serializers.ChoiceField(choices=PromptVersion.Status.choices, required=False, default=PromptVersion.Status.DRAFT)
+
+
+class PromptStatusWriteSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=PromptVersion.Status.choices, required=False)
+    result_summary = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    applied_by = serializers.CharField(required=False, allow_blank=True, default="", max_length=120)
+    applied_at = serializers.CharField(required=False, allow_blank=True)
+    changes = serializers.ListField(child=serializers.CharField(), required=False)
+
+
+class PromptSerializer(serializers.Serializer):
+    """List and detail metadata. Never includes version text."""
+
+    def to_representation(self, prompt):
+        applied_at = getattr(prompt, "applied_at", None)
+        return {
+            "ref": prompt.ref,
+            "title": prompt.title,
+            "brief_ref": prompt.brief.ref,
+            "project": prompt.brief.project.ref,
+            "target": prompt.target,
+            "target_path": prompt.target_path,
+            "source": prompt.source,
+            "latest_version": prompt.latest_version,
+            "status": prompt.status,
+            "applied_version": prompt.applied_version,
+            "applied_at": applied_at.isoformat() if applied_at else None,
+            "version_count": prompt.version_count,
+            "url": reverse("prompt_detail", args=[prompt.ref]),
+            "raw_url": reverse("prompt_raw", args=[prompt.ref]),
+        }

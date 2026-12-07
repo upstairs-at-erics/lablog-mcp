@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}{{ milestone.ref }} {{ milestone.title }} · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width: 960px;">
+  {% focus_url milestone.project "milestone_list" as back_url %}
+  <a href="{{ back_url }}" class="small text-body-secondary text-decoration-none"><i class="bi bi-arrow-left me-1"></i>{{ milestone.project.name }} milestones</a>
+
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mt-2 mb-3">
+    <div>
+      <h1 class="h3 fw-bold text-white mb-1">{% ref_badge milestone %} {{ milestone.title }}</h1>
+      <div class="small text-body-secondary"><i class="bi bi-calendar3 me-1"></i>{{ milestone.milestone_date|date:"l j F Y" }}</div>
+    </div>
+    {% if user.is_authenticated %}
+      <div class="d-flex gap-2">
+        <form method="post" action="{% url 'milestone_delete' milestone.pk %}" data-confirm="Delete this milestone?">
+          {% csrf_token %}
+          <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-trash me-1"></i> Delete</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+
+  {% if form %}
+  <form method="post" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+    {% csrf_token %}
+    <div class="card-body p-4">
+      {% include "changelog/_milestone_fields.html" %}
+    </div>
+    <div class="card-footer bg-transparent border-secondary-subtle d-flex justify-content-end gap-2 p-3">
+      <a class="btn btn-outline-secondary" href="{% url 'milestone_detail' milestone.pk %}">Reset</a>
+      <button class="btn btn-info" type="submit"><i class="bi bi-check-lg me-1"></i> Save</button>
+    </div>
+  </form>
+  {% else %}
+  <div class="d-flex flex-wrap gap-2 mb-4">
+    {% color_badge milestone.project "bi-folder2" back_url %}
+    {% if milestone.source %}<span class="badge text-bg-dark border border-secondary-subtle"><i class="bi bi-person me-1"></i>Source: {{ milestone.source }}</span>{% endif %}
+  </div>
+
+  {% if milestone.notes %}
+  <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+    <div class="card-body p-4 markdown-body">{{ milestone.notes|markdown }}</div>
+  </div>
+  {% endif %}
+  {% endif %}
+
+  <p class="small text-body-secondary mt-4 mb-0">
+    Logged {{ milestone.created_at|date:"j M Y H:i" }}{% if milestone.updated_at|date:"U" != milestone.created_at|date:"U" %} · updated {{ milestone.updated_at|date:"j M Y H:i" }}{% endif %}
+  </p>
+</div>
+{% endblock %}

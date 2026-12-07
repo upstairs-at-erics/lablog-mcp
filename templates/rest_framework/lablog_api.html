@@ -1,0 +1,10 @@
+{% extends "rest_framework/base.html" %}
+
+{% block branding %}
+  <a class="navbar-brand" rel="nofollow" href="{% url 'changelog' %}">LabLog</a>
+{% endblock %}
+
+{% block userlinks %}
+  <li><a href="{% url 'changelog' %}" style="color:#fff">Back to app</a></li>
+  {{ block.super }}
+{% endblock %}

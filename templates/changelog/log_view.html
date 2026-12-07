@@ -1,0 +1,315 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}{{ space.name }} · Logger · LabLog{% endblock %}
+{% block extra_head %}
+<style>
+  tr.log-resolved .log-time,
+  tr.log-resolved .log-tag,
+  tr.log-resolved .log-msg { opacity: .45; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container-fluid px-3 px-xl-4 py-3">
+  {% live_marker live_key live_interval %}
+
+  <div id="log-header" class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <div id="log-identity" class="d-flex flex-wrap align-items-center gap-2 min-w-0">
+      <h1 class="h5 fw-bold text-white mb-0"><i class="bi bi-terminal text-info me-1"></i>{{ space.name }}</h1>
+      {% ref_badge space %}
+      <span class="input-group input-group-sm w-auto" id="log-slug">
+        <span class="input-group-text font-monospace py-0">{{ space.slug }}</span>
+        <button class="btn btn-outline-light py-0" type="button" data-copy-text="{{ space.slug }}" title="Copy slug"><i class="bi bi-clipboard"></i></button>
+      </span>
+      {% if not project %}{% focus_url space.project "log_setup" as project_url %}{% color_badge space.project "" project_url %}{% endif %}
+      {% if not space.is_active %}<span class="badge text-bg-warning">Disabled</span>{% endif %}
+      {% if space.description %}<span class="small text-body-secondary text-truncate" style="max-width: 32rem;" title="{{ space.description }}">{{ space.description }}</span>{% endif %}
+    </div>
+    <div class="dropdown ms-auto d-flex align-items-center" id="log-switcher">
+      <button class="btn btn-sm btn-outline-info dropdown-toggle d-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Switch log space">
+        <i class="bi bi-terminal"></i><span class="text-truncate" style="max-width: 12rem;">{{ space.name }}</span>
+      </button>
+      <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark shadow border-secondary-subtle small">
+        {% for item in spaces %}
+          <li>
+            <a class="dropdown-item d-flex align-items-center gap-2{% if item.space.pk == space.pk %} active{% endif %}" href="{% url 'log_view' item.space.slug %}{{ highlight_query }}" title="{{ item.space.description|default:item.space.name }}">
+              {% if not project %}<i class="bi bi-circle-fill" style="color: {{ item.space.project.color }}; font-size: .5rem;" title="{{ item.space.project.name }}"></i>{% endif %}
+              <span class="fw-semibold">{{ item.space.name }}</span>
+              <span class="font-monospace opacity-75" data-slug>{{ item.space.slug }}</span>
+              {% if not item.space.is_active %}<i class="bi bi-pause-circle text-warning" title="Disabled: refusing new entries"></i>{% endif %}
+              <span class="badge text-bg-secondary ms-auto">{% if item.count is None %}?{% else %}{{ item.count }}{% endif %}</span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+
+  {% if redis_error %}
+    <div class="alert alert-warning bg-warning-subtle border-warning-subtle rounded-3 py-2 small" role="alert" id="redis-error">
+      <i class="bi bi-exclamation-triangle-fill me-1"></i> {{ redis_error }}
+    </div>
+  {% endif %}
+
+  <form method="get" id="log-filters" class="mb-2">
+    <div class="d-flex align-items-center gap-2 mb-3" id="severity-row">
+      <div class="d-flex flex-wrap gap-1" role="radiogroup" aria-label="Severity" id="severity-pills">
+        {% for key in severity_choices %}
+          <input type="radio" class="btn-check" name="severity" value="{{ key }}" id="sev-{{ key|default:'all' }}" autocomplete="off"{% if filters.severity == key %} checked{% endif %} onchange="this.form.requestSubmit()">
+          <label class="btn btn-sm sev-chip sev-chip-{{ key|default:'all' }}" for="sev-{{ key|default:'all' }}" title="{% if key %}Only {{ key }}{% else %}All severities{% endif %}">{{ key|default:"all" }}</label>
+        {% endfor %}
+      </div>
+      <div class="d-flex gap-1 ms-3" role="radiogroup" aria-label="Day" id="day-pills">
+        <input type="radio" class="btn-check" name="span" value="" id="span-all" autocomplete="off"{% if day != "today" %} checked{% endif %} onchange="this.form.requestSubmit()">
+        <label class="btn btn-sm day-chip" for="span-all" title="Every day">All</label>
+        <input type="radio" class="btn-check" name="span" value="today" id="span-today" autocomplete="off"{% if day == "today" %} checked{% endif %} onchange="this.form.date_from.value=''; this.form.date_to.value=''; this.form.requestSubmit()">
+        <label class="btn btn-sm day-chip" for="span-today" title="Entries dated today">Today</label>
+      </div>
+      <div class="form-check form-switch m-0 ms-2" id="unresolved-only">
+        <input class="form-check-input" type="checkbox" name="unresolved" value="1" id="unresolved-only-input"{% if filters.unresolved == "1" %} checked{% endif %} onchange="this.form.requestSubmit()">
+        <label class="form-check-label small text-nowrap" for="unresolved-only-input" title="Hide failures a later success, or a manual resolve, has closed">Unresolved only</label>
+      </div>
+      {% if user.is_authenticated %}
+        <button type="submit" form="log-clear" class="btn btn-sm btn-outline-danger ms-auto py-0 px-2" id="log-clear-button" title="Clear every entry in {{ space.name }}" aria-label="Clear log"><i class="bi bi-trash3"></i></button>
+      {% endif %}
+    </div>
+    <div class="d-flex flex-wrap flex-xl-nowrap align-items-center gap-1" id="log-filter-row">
+      <input type="search" name="q" value="{{ filters.q }}" class="form-control form-control-sm" style="width: 13rem;" placeholder="Search…" aria-label="Search messages and tags">
+      <input type="text" name="appname" value="{{ filters.appname }}" class="form-control form-control-sm" style="width: 7.5rem;" placeholder="appname" aria-label="Appname">
+      <input type="text" name="function" value="{{ filters.function }}" class="form-control form-control-sm" style="width: 7.5rem;" placeholder="function" aria-label="Function">
+      <input type="text" name="subfunction" value="{{ filters.subfunction }}" class="form-control form-control-sm" style="width: 7.5rem;" placeholder="subfunction" aria-label="Subfunction">
+      <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm" style="width: 8.5rem;" aria-label="From date" title="From date">
+      <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm" style="width: 8.5rem;" aria-label="To date" title="To date">
+      <select name="limit" class="form-select form-select-sm" style="width: 5rem;" aria-label="Entries to show" onchange="this.form.requestSubmit()">
+        <option value="">200</option>
+        {% for n in limit_choices %}{% if n != 200 %}<option value="{{ n }}"{% if filters.limit == n|stringformat:"s" %} selected{% endif %}>{{ n }}</option>{% endif %}{% endfor %}
+      </select>
+      <button class="btn btn-sm btn-outline-light" type="submit" title="Apply filters"><i class="bi bi-funnel"></i></button>
+      {% if filtered %}<a class="btn btn-sm btn-outline-secondary" href="?reset=1" title="Clear and forget the saved filters"><i class="bi bi-x-lg"></i></a>{% endif %}
+      <input type="hidden" name="hl" value="{{ highlight }}" id="log-hl-carry"{% if not highlight %} disabled{% endif %}>
+      <div class="d-flex align-items-center gap-2 ms-auto flex-nowrap" id="log-highlight">
+        <span class="small text-body-secondary text-nowrap" id="log-hl-count" aria-live="polite" hidden></span>
+        <div class="input-group input-group-sm flex-nowrap w-auto">
+          <span class="input-group-text py-0" title="Highlight text in messages, functions and subfunctions"><i class="bi bi-highlighter"></i></span>
+          <input type="text" id="log-hl-input" form="log-hl-detached" class="form-control form-control-sm" style="width: 10rem;"
+                 placeholder="Highlight…" value="{{ highlight }}" autocomplete="off" spellcheck="false" maxlength="200"
+                 aria-label="Highlight text in messages, functions and subfunctions" data-space="{{ space.slug }}">
+          <button type="button" form="log-hl-detached" class="btn btn-outline-secondary" id="log-hl-clear" title="Clear highlight (Esc)" aria-label="Clear highlight"{% if not highlight %} hidden{% endif %}><i class="bi bi-x-lg"></i></button>
+        </div>
+      </div>
+    </div>
+  </form>
+  {% if user.is_authenticated %}
+    <form method="post" action="{% url 'log_space_clear' space.slug %}" id="log-clear" class="d-none" data-confirm="Clear every entry in {{ space.name }}? This cannot be undone.">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+    </form>
+  {% endif %}
+
+  {% if filter_error %}<div class="text-danger small mb-2" id="filter-error">{{ filter_error }}</div>{% endif %}
+
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1 small">
+    <span class="text-body-secondary" id="log-total" data-live-part>
+      Showing {{ entries|length }} of {{ total }} entr{{ total|pluralize:"y,ies" }}{% if filtered %} (filtered){% endif %}{% if not complete %} · stopped scanning early, narrow the filters to look further back{% endif %}
+    </span>
+    <div class="d-flex align-items-center gap-3">
+      <span class="text-success" title="Checks for new entries every {{ live_interval|floatformat:0 }} ms"><i class="bi bi-broadcast"></i> Live</span>
+      <div class="form-check form-switch m-0">
+        <input class="form-check-input" type="checkbox" role="switch" id="live-pause">
+        <label class="form-check-label text-body-secondary" for="live-pause">Pause live</label>
+      </div>
+    </div>
+  </div>
+
+  <div id="log-rows" data-live-part>
+  {% if entries %}
+    <div class="border border-secondary-subtle rounded-3 overflow-hidden">
+      <table class="table table-dark table-sm table-hover align-top mb-0 font-monospace log-table">
+        <thead>
+          <tr class="small text-body-secondary">
+            {% if user.is_authenticated %}<th class="col-drop"></th>{% endif %}
+            <th class="fw-normal ps-3 col-time">Time</th>
+            <th class="fw-normal col-sev">Severity</th>
+            <th class="fw-normal col-tag px-1" data-col="appname">App</th>
+            <th class="fw-normal col-tag px-1" data-col="function">Function</th>
+            <th class="fw-normal col-tag px-1" data-col="subfunction" title="Subfunction">Subfunction</th>
+            <th class="fw-normal">Message</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in entries %}
+            <tr class="log-row sev-row-{{ entry.severity }}{% if entry.resolved %} log-resolved{% endif %}" data-entry="{{ entry.id }}">
+              {% if user.is_authenticated %}
+                <td class="log-drop ps-2 pe-0 text-nowrap">
+                  <form method="post" action="{% url 'log_entry_drop' space.slug %}" class="m-0 d-inline">
+                    {% csrf_token %}
+                    <input type="hidden" name="entry" value="{{ entry.id }}">
+                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                    <button class="btn btn-sm btn-link text-body-secondary p-0 lh-1 log-drop-button" type="submit" title="Drop this line" aria-label="Drop this line"><i class="bi bi-dash-circle"></i></button>
+                  </form>
+                  {% if entry.severity == "warning" or entry.severity == "error" or entry.severity == "critical" %}
+                    {% if entry.resolved %}
+                      <form method="post" action="{% url 'log_entry_unresolve' space.slug %}" class="m-0 d-inline">
+                        {% csrf_token %}
+                        <input type="hidden" name="entry" value="{{ entry.id }}">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button class="btn btn-sm btn-link text-body-secondary p-0 lh-1" type="submit" title="Mark this failure open again" aria-label="Unresolve this line"><i class="bi bi-arrow-counterclockwise"></i></button>
+                      </form>
+                    {% else %}
+                      <form method="post" action="{% url 'log_entry_resolve' space.slug %}" class="m-0 d-inline">
+                        {% csrf_token %}
+                        <input type="hidden" name="entry" value="{{ entry.id }}">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button class="btn btn-sm btn-link text-body-secondary p-0 lh-1" type="submit" title="Mark this failure resolved" aria-label="Resolve this line"><i class="bi bi-check-circle"></i></button>
+                      </form>
+                    {% endif %}
+                  {% endif %}
+                </td>
+              {% endif %}
+              <td class="ps-3 log-time text-body-secondary" title="date: {{ entry.date }} · received: {{ entry.received_at }} · id: {{ entry.id }}">{{ entry.when|date:"Y-m-d H:i:s" }}</td>
+              <td>
+                {% severity_badge entry.severity %}
+                {% if entry.resolved %}
+                  <span class="badge text-bg-secondary" title="resolved by {{ entry.resolved_by }}{% if entry.resolved_by_id %} {{ entry.resolved_by_id }}{% endif %}">resolved{% if entry.resolved_by_id %} by {{ entry.resolved_by_id }}{% else %} manually{% endif %}{% if entry.resolved_when %} at {{ entry.resolved_when|date:"j M Y H:i" }}{% endif %}</span>
+                {% endif %}
+              </td>
+              <td class="log-tag text-info px-1" title="{{ entry.appname }}">{{ entry.appname }}</td>
+              <td class="log-tag px-1" title="{{ entry.function }}" data-hl-target="function">{{ entry.function }}</td>
+              <td class="log-tag px-1" title="{{ entry.subfunction }}" data-hl-target="subfunction">{{ entry.subfunction }}</td>
+              <td class="log-msg{% if entry.severity == 'critical' %} fw-bold text-danger-emphasis{% endif %}" data-hl-target="message">
+                {% if entry.json %}
+                  <details class="log-json" id="json-{{ entry.id }}">
+                    <summary title="Show formatted JSON"><span class="badge text-bg-dark border border-secondary-subtle me-1">JSON</span><span class="log-json-preview">{{ entry.json.preview|linkify_log }}</span></summary>
+                    <div class="log-json-body">
+                      <button class="btn btn-sm btn-outline-light log-json-copy" type="button" data-copy-text="{{ entry.json.pretty }}" title="Copy JSON"><i class="bi bi-clipboard"></i></button>
+                      <pre class="log-json-pretty mb-0">{{ entry.json.pretty|json_highlight }}</pre>
+                    </div>
+                  </details>
+                {% else %}<span class="log-text">{{ entry.log|linkify_log }}</span>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="text-center text-body-secondary py-5">
+      <i class="bi bi-inbox fs-1 d-block mb-2"></i>
+      {% if filtered %}No entries match those filters.{% elif not redis_error %}No entries yet. The examples are under the code icon in the Log Spaces list.{% endif %}
+    </div>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  // Highlight: marks a literal, case-insensitive term in the [data-hl-target] cells (message, function,
+  // subfunction). Pure DOM (TreeWalker + splitText), so log text is never parsed as HTML; view-only, never
+  // sent to the server as a filter.
+  (function () {
+    const input = document.getElementById("log-hl-input");
+    if (!input) return;
+    const clearButton = document.getElementById("log-hl-clear");
+    const count = document.getElementById("log-hl-count");
+    const carry = document.getElementById("log-hl-carry");
+    const storageKey = `lablog:hl:${input.dataset.space}`;
+    // Inside the message cell only the text itself, so the JSON badge is never marked.
+    const MESSAGE_PARTS = ".log-text, .log-json-preview, .log-json-pretty";
+
+    function regions(cell) {
+      return cell.dataset.hlTarget === "message" ? cell.querySelectorAll(MESSAGE_PARTS) : [cell];
+    }
+
+    const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+    function unwrap(root) {
+      root.querySelectorAll("mark.log-hl").forEach((mark) => {
+        const parent = mark.parentNode;
+        parent.replaceChild(document.createTextNode(mark.textContent), mark);
+        parent.normalize();
+      });
+      root.querySelectorAll(".log-hl-hit").forEach((cell) => cell.classList.remove("log-hl-hit"));
+    }
+
+    function markMatches(element, pattern) {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      let hits = 0;
+      for (let node of nodes) {
+        pattern.lastIndex = 0;
+        let match;
+        while (node && (match = pattern.exec(node.data))) {
+          const hit = node.splitText(match.index);
+          node = hit.splitText(match[0].length);
+          const mark = document.createElement("mark");
+          mark.className = "log-hl";
+          hit.parentNode.replaceChild(mark, hit);
+          mark.appendChild(hit);
+          pattern.lastIndex = 0;
+          hits += 1;
+        }
+      }
+      return hits;
+    }
+
+    function apply() {
+      const term = input.value;
+      const rows = document.getElementById("log-rows");
+      let total = 0;
+      if (rows) {
+        unwrap(rows);
+        if (term) {
+          const pattern = new RegExp(escapeRegExp(term), "gi");
+          rows.querySelectorAll("[data-hl-target]").forEach((cell) => {
+            let cellHits = 0;
+            regions(cell).forEach((element) => {
+              const hits = markMatches(element, pattern);
+              const details = element.closest("details");
+              // A JSON entry counts once: the preview while collapsed, the pretty block while open.
+              if (!details || details.open === element.classList.contains("log-json-pretty")) cellHits += hits;
+            });
+            if (cellHits) cell.classList.add("log-hl-hit");
+            total += cellHits;
+          });
+        }
+      }
+      count.textContent = `${total} match${total === 1 ? "" : "es"}`;
+      count.hidden = !term;
+      clearButton.hidden = !term;
+    }
+
+    function withTerm(href, term) {
+      const url = new URL(href, window.location.href);
+      if (term) url.searchParams.set("hl", term); else url.searchParams.delete("hl");
+      return url.toString();
+    }
+
+    function persist() {
+      const term = input.value;
+      history.replaceState(history.state, "", withTerm(window.location.href, term));
+      try { if (term) localStorage.setItem(storageKey, term); else localStorage.removeItem(storageKey); } catch (err) { /* private mode */ }
+      carry.value = term;
+      carry.disabled = !term;
+      document.querySelectorAll("#log-switcher a.dropdown-item").forEach((link) => { link.href = withTerm(link.href, term); });
+    }
+
+    let timer = null;
+    function update() { persist(); apply(); }
+    function clear() { input.value = ""; update(); input.focus(); }
+
+    input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(update, 100); });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { event.preventDefault(); clear(); }
+      else if (event.key === "Enter") event.preventDefault();
+    });
+    clearButton.addEventListener("click", clear);
+    document.addEventListener("toggle", (event) => { if (event.target.matches && event.target.matches("details.log-json")) apply(); }, true);
+    document.addEventListener("lablog:live-updated", apply);
+
+    if (!input.value) {
+      try { input.value = localStorage.getItem(storageKey) || ""; } catch (err) { /* private mode */ }
+    }
+    update();
+  })();
+</script>
+{% endblock %}

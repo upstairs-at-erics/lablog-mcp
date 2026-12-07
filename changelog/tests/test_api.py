@@ -71,13 +71,13 @@ def test_session_write_allowed(auth_client):
 # -- scopes ---------------------------------------------------------------------------
 
 
-def test_read_only_token_cannot_write(make_token, homelab, demo_app):
+def test_read_only_token_cannot_write(make_token, homelab):
     _token, raw = make_token("ro", can_write=False)
     api = BearerClient(raw)
     assert api.get("/api/v1/changes/").status_code == 200
     assert api.post("/api/v1/changes/", {"project": "homelab", "title": "x"}).status_code == 403
     assert api.patch("/api/v1/projects/homelab/", {"color": "#000000"}).status_code == 403
-    assert api.delete("/api/v1/projects/demo-app/").status_code == 403
+    assert api.delete("/api/v1/projects/active-shelf/").status_code == 403
     assert not ChangeEntry.objects.exists()
 
 
@@ -98,7 +98,7 @@ def test_mcp_only_flag_does_not_block_rest(make_token):
 
 def test_projects_crud(api):
     listing = api.get("/api/v1/projects/").json()
-    assert listing["count"] == 1
+    assert listing["count"] == 5
     assert [p["slug"] for p in listing["results"]][0] == "homelab"
 
     created = api.post("/api/v1/projects/", {"name": "Garden Lab", "color": "#22c55e"})
@@ -124,16 +124,16 @@ def test_project_delete_protected_is_409(api, change):
 # -- categories -----------------------------------------------------------------------
 
 
-def test_categories_crud_and_filter(api, homelab, demo_app):
+def test_categories_crud_and_filter(api, homelab):
     all_count = api.get("/api/v1/categories/").json()["count"]
     homelab_only = api.get("/api/v1/categories/", {"project": "homelab"}).json()
     assert homelab_only["count"] == all_count == 7
-    assert api.get("/api/v1/categories/", {"project": "demo-app"}).json()["count"] == 0
+    assert api.get("/api/v1/categories/", {"project": "shakedown-app"}).json()["count"] == 0
 
-    created = api.post("/api/v1/categories/", {"project": "demo-app", "name": "Releases"})
+    created = api.post("/api/v1/categories/", {"project": "shakedown-app", "name": "Releases"})
     assert created.status_code == 201
     body = created.json()
-    assert body["project"] == "demo-app" and body["slug"] == "releases"
+    assert body["project"] == "shakedown-app" and body["slug"] == "releases"
 
     path = f"/api/v1/categories/{body['id']}/"
     assert api.patch(path, {"color": "#ff0000"}).json()["color"] == "#ff0000"
@@ -141,14 +141,14 @@ def test_categories_crud_and_filter(api, homelab, demo_app):
     assert not Category.objects.filter(pk=body["id"]).exists()
 
 
-def test_category_duplicate_name_in_project_is_400(api, demo_app):
+def test_category_duplicate_name_in_project_is_400(api):
     assert api.post("/api/v1/categories/", {"project": "homelab", "name": "Networking"}).status_code == 400
-    assert api.post("/api/v1/categories/", {"project": "demo-app", "name": "Networking"}).status_code == 201
+    assert api.post("/api/v1/categories/", {"project": "active-lab", "name": "Networking"}).status_code == 201
 
 
-def test_category_by_project_id_and_name(api, demo_app):
-    assert api.post("/api/v1/categories/", {"project": demo_app.pk, "name": "A"}).status_code == 201
-    assert api.post("/api/v1/categories/", {"project": "Demo App", "name": "B"}).status_code == 201
+def test_category_by_project_id_and_name(api, shakedown):
+    assert api.post("/api/v1/categories/", {"project": shakedown.pk, "name": "A"}).status_code == 201
+    assert api.post("/api/v1/categories/", {"project": "Shakedown Online", "name": "B"}).status_code == 201
     assert api.post("/api/v1/categories/", {"project": "nope", "name": "C"}).status_code == 400
 
 
@@ -175,14 +175,14 @@ def test_changes_crud_with_slug_and_name_refs(api, homelab, networking):
     assert ChangeEntry.objects.count() == 1
 
 
-def test_change_category_must_match_project(api, demo_app):
-    response = api.post("/api/v1/changes/", {"project": "demo-app", "category": "networking", "title": "x"})
+def test_change_category_must_match_project(api):
+    response = api.post("/api/v1/changes/", {"project": "shakedown-online", "category": "networking", "title": "x"})
     assert response.status_code == 400
     assert "category" in response.json()
 
 
-def test_change_project_change_drops_foreign_category(api, change, demo_app):
-    response = api.patch(f"/api/v1/changes/{change.pk}/", {"project": "demo-app"})
+def test_change_project_change_drops_foreign_category(api, change):
+    response = api.patch(f"/api/v1/changes/{change.pk}/", {"project": "active-lab"})
     assert response.status_code == 200
     assert response.json()["category"] is None
 
@@ -193,22 +193,22 @@ def test_change_links_brief_by_slug(api, brief):
     assert ChangeEntry.objects.get(title="Linked").brief == brief
 
 
-def test_change_filters(api, homelab, demo_app, networking):
-    ChangeEntry.objects.create(project=homelab, category=networking, title="Router swap", host="gw1", guest="", service="opnsense", source="operator", entry_date="2026-01-10")
-    ChangeEntry.objects.create(project=homelab, title="Backup job", host="nas", guest="lxc-110", service="restic", source="ops-bot", entry_date="2026-02-10")
-    ChangeEntry.objects.create(project=demo_app, title="Site deploy", host="web1", service="nginx", source="ci-bot", entry_date="2026-03-10")
+def test_change_filters(api, homelab, shakedown, networking):
+    ChangeEntry.objects.create(project=homelab, category=networking, title="Router swap", host="gw1", guest="", service="opnsense", source="Mark", entry_date="2026-01-10")
+    ChangeEntry.objects.create(project=homelab, title="Backup job", host="nas", guest="lxc-110", service="restic", source="DocBot", entry_date="2026-02-10")
+    ChangeEntry.objects.create(project=shakedown, title="Site deploy", host="web1", service="nginx", source="mini lab bot", entry_date="2026-03-10")
 
     def titles(**params):
         return {c["title"] for c in api.get("/api/v1/changes/", params).json()["results"]}
 
     assert titles(project="homelab") == {"Router swap", "Backup job"}
-    assert titles(project=str(demo_app.pk)) == {"Site deploy"}
-    assert titles(project="Demo App") == {"Site deploy"}
+    assert titles(project=str(shakedown.pk)) == {"Site deploy"}
+    assert titles(project="Shakedown Online") == {"Site deploy"}
     assert titles(category="networking") == {"Router swap"}
     assert titles(host="nas") == {"Backup job"}
     assert titles(guest="lxc-110") == {"Backup job"}
     assert titles(service="nginx") == {"Site deploy"}
-    assert titles(source="ops-bot") == {"Backup job"}
+    assert titles(source="DocBot") == {"Backup job"}
     assert titles(q="router") == {"Router swap"}
     assert titles(date_from="2026-02-01") == {"Backup job", "Site deploy"}
     assert titles(date_to="2026-02-28") == {"Router swap", "Backup job"}
@@ -218,8 +218,8 @@ def test_change_filters(api, homelab, demo_app, networking):
 # -- briefs ---------------------------------------------------------------------------
 
 
-def test_briefs_crud_by_id_and_slug(api, demo_app):
-    created = api.post("/api/v1/briefs/", {"project": "demo-app", "title": "Grafana dashboards", "description": "Why: visibility", "priority": "high", "source": "ops-bot"})
+def test_briefs_crud_by_id_and_slug(api):
+    created = api.post("/api/v1/briefs/", {"project": "active-lab", "title": "Grafana dashboards", "description": "Why: visibility", "priority": "high", "source": "DocBot"})
     assert created.status_code == 201
     body = created.json()
     assert body["slug"] == "grafana-dashboards" and body["status"] == "idea"
@@ -248,10 +248,10 @@ def test_brief_rationale_read_write(api, brief):
     assert api.get("/api/v1/briefs/").json()["results"][0]["rationale"] is not None
 
 
-def test_brief_filters(api, homelab, demo_app):
+def test_brief_filters(api, homelab, shakedown):
     Brief.objects.create(project=homelab, title="Upgrade Proxmox", status="queued", priority="high", host="pve1")
     Brief.objects.create(project=homelab, title="Try Talos", status="idea", priority="low", guest="vm-200")
-    Brief.objects.create(project=demo_app, title="SEO pass", status="in_progress", priority="medium", service="nginx", description="meta tags")
+    Brief.objects.create(project=shakedown, title="SEO pass", status="in_progress", priority="medium", service="nginx", description="meta tags")
 
     def titles(**params):
         return {b["title"] for b in api.get("/api/v1/briefs/", params).json()["results"]}
@@ -266,10 +266,10 @@ def test_brief_filters(api, homelab, demo_app):
 
 
 def test_brief_notes_endpoint(api, brief):
-    response = api.post(f"/api/v1/briefs/{brief.slug}/notes/", {"body": "Kicked off", "author": "ops-bot", "status": "in_progress"})
+    response = api.post(f"/api/v1/briefs/{brief.slug}/notes/", {"body": "Kicked off", "author": "DocBot", "status": "in_progress"})
     assert response.status_code == 201
     body = response.json()
-    assert body["note"]["status_change"] == "idea → in_progress" and body["note"]["author"] == "ops-bot"
+    assert body["note"]["status_change"] == "idea → in_progress" and body["note"]["author"] == "DocBot"
     assert body["brief"]["status"] == "in_progress"
 
     plain = api.post(f"/api/v1/briefs/{brief.pk}/notes/", {"body": "Still going"})
@@ -293,7 +293,7 @@ def test_brief_notes_validation(api, brief):
 def test_brief_complete_endpoint(api, brief):
     response = api.post(
         f"/api/v1/briefs/{brief.slug}/complete/",
-        {"note": "Migrated to LXC 105", "category": "apps-docker", "rollback_path": "pct restore 105", "author": "ops-bot"},
+        {"note": "Migrated to LXC 105", "category": "apps-docker", "rollback_path": "pct restore 105", "author": "DocBot"},
     )
     assert response.status_code == 200, response.content
     body = response.json()
@@ -333,4 +333,4 @@ def test_system_status_json(api, change):
     assert set(body) == {"platform", "host", "database"}
     assert body["platform"]["django"].startswith("5.2")
     assert body["database"]["engine"] == "SQLite" and body["database"]["ok"] is True
-    assert body["database"]["counts"]["changes"] == 1 and body["database"]["counts"]["projects"] == 1
+    assert body["database"]["counts"]["changes"] == 1 and body["database"]["counts"]["projects"] == 5

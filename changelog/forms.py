@@ -1,7 +1,21 @@
 from django import forms
-from django.conf import settings
 
-from changelog.models import Brief, Category, ChangeEntry, Guest, Host, Project, Service
+from changelog.models import (
+    DEFAULT_LOG_APPNAME,
+    RESERVED_LOG_SLUGS,
+    Brief,
+    Category,
+    ChangeEntry,
+    Guest,
+    Host,
+    LogRetentionSetting,
+    LogSpace,
+    Milestone,
+    Project,
+    PromptVersion,
+    Service,
+    log_slug_validator,
+)
 from changelog.namelists import join_names, split_names
 
 
@@ -107,7 +121,7 @@ class ChangeEntryForm(LookupChoiceMixin, BootstrapMixin, forms.ModelForm):
         model = ChangeEntry
         fields = [
             "project", "category", "entry_date", "title", "description",
-            "host", "guest", "service", "source", "rollback_path", "brief",
+            "host", "guest", "service", "source", "rollback_path", "brief", "prompt_version",
         ]
         widgets = {
             "entry_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
@@ -122,6 +136,13 @@ class ChangeEntryForm(LookupChoiceMixin, BootstrapMixin, forms.ModelForm):
         self.fields["brief"].queryset = Brief.objects.select_related("project").order_by("-updated_at")
         self.fields["brief"].label_from_instance = lambda brief: f"{brief.ref} · {brief.title}"
         self.fields["brief"].required = False
+        versions = PromptVersion.objects.select_related("prompt__brief").defer("text").order_by("prompt_id", "number")
+        self.fields["prompt_version"].queryset = versions
+        self.fields["prompt_version"].required = False
+        self.fields["prompt_version"].label = "Prompt version"
+        self.fields["prompt_version"].label_from_instance = (
+            lambda version: f"{version.ref} · {version.prompt.title} ({version.prompt.brief.ref})"
+        )
         self._setup_lookup_choices()
 
     def clean(self):
@@ -140,8 +161,8 @@ class BriefForm(LookupChoiceMixin, BootstrapMixin, forms.ModelForm):
             "host", "guest", "service", "source",
         ]
         widgets = {
-            "description": forms.Textarea(attrs={"rows": 10, "placeholder": "Markdown: the idea and its context"}),
-            "rationale": forms.Textarea(attrs={"rows": 3, "placeholder": "Why this brief matters"}),
+            "description": forms.Textarea(attrs={"rows": 10, "placeholder": "Markdown: the idea and its context", "data-markdown-preview": "description-preview"}),
+            "rationale": forms.Textarea(attrs={"rows": 3, "placeholder": "Why this brief matters", "data-markdown-preview": "rationale-preview"}),
             "rejection_reason": forms.Textarea(attrs={"rows": 3}),
         }
 
@@ -153,21 +174,96 @@ class BriefForm(LookupChoiceMixin, BootstrapMixin, forms.ModelForm):
         self._setup_lookup_choices()
 
 
+class MilestoneForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = Milestone
+        fields = ["project", "milestone_date", "title", "notes", "source"]
+        widgets = {
+            "milestone_date": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "title": forms.TextInput(attrs={"placeholder": "e.g. Solid MariaDB replica architecture with automated backup to PBS"}),
+            "notes": forms.Textarea(attrs={"rows": 5, "placeholder": "Optional context (Markdown)"}),
+        }
+        labels = {"milestone_date": "Date", "title": "Milestone"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["project"].queryset = Project.objects.filter(is_archived=False) | Project.objects.filter(
+            pk=getattr(self.instance, "project_id", None)
+        )
+
+
+class LogSpaceForm(BootstrapMixin, forms.ModelForm):
+    class Meta:
+        model = LogSpace
+        fields = ["project", "name", "slug", "description", "default_appname", "is_active"]
+        widgets = {
+            "name": forms.TextInput(attrs={"placeholder": "e.g. PBS sync"}),
+            "slug": forms.TextInput(
+                attrs={"placeholder": "blank = random, e.g. k3x9qa", "pattern": "[a-z0-9]{6}", "class": "font-monospace", "autocomplete": "off"}
+            ),
+            "default_appname": forms.TextInput(attrs={"placeholder": "e.g. pbs-sync"}),
+            "description": forms.Textarea(attrs={"rows": 2}),
+        }
+        labels = {"is_active": "Accept new entries", "default_appname": "Default app name"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["project"].queryset = Project.objects.filter(is_archived=False) | Project.objects.filter(
+            pk=getattr(self.instance, "project_id", None)
+        )
+        slug = self.fields["slug"]
+        if self.instance.pk:
+            # Shown but never saved: scripts' webhook URLs and the Redis key depend on it.
+            slug.disabled = True
+            slug.widget.attrs["readonly"] = True
+            slug.help_text = "Fixed: scripts' webhook URLs and the Redis stream key use it."
+        else:
+            slug.required = False
+            slug.help_text = "Exactly 6 lowercase letters or digits. Leave blank for a random one. Fixed once created."
+            self.fields["default_appname"].initial = DEFAULT_LOG_APPNAME
+
+    def clean_default_appname(self):
+        value = (self.cleaned_data.get("default_appname") or "").strip()
+        if not value and not self.instance.pk:
+            return DEFAULT_LOG_APPNAME
+        return value
+
+    def clean_slug(self):
+        if self.instance.pk:
+            return self.instance.slug
+        slug = (self.cleaned_data.get("slug") or "").strip().lower()
+        if not slug:
+            return ""
+        if slug in RESERVED_LOG_SLUGS:
+            raise forms.ValidationError(f"'{slug}' is reserved; pick another slug.")
+        log_slug_validator(slug)
+        return slug
+
+
+class LogRetentionForm(BootstrapMixin, forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The sentence is an explainer icon on the rotation page, not text under the checkbox.
+        self.fields["auto_trim_enabled"].help_text = ""
+
+    class Meta:
+        model = LogRetentionSetting
+        fields = ["auto_trim_enabled", "retention_value", "retention_unit"]
+        labels = {"auto_trim_enabled": "Trim automatically as entries arrive", "retention_value": "Keep entries for", "retention_unit": "Unit"}
+        widgets = {"retention_value": forms.NumberInput(attrs={"min": 1})}
+
+
 class NoteForm(BootstrapMixin, forms.Form):
     body = forms.CharField(
         required=False, widget=forms.Textarea(attrs={"rows": 3, "placeholder": "Progress note (Markdown)…"})
     )
-    author = forms.CharField(max_length=120)
+    author = forms.CharField(max_length=120, initial="operator")
     status = forms.ChoiceField(
         required=False, choices=[("", "— keep status —")] + list(Brief.Status.choices)
     )
     rejection_reason = forms.CharField(
         required=False, widget=forms.Textarea(attrs={"rows": 2, "placeholder": "Required when rejecting"})
     )
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["author"].initial = settings.DEFAULT_AUTHOR
 
 
 class CompleteForm(BootstrapMixin, forms.Form):
@@ -179,11 +275,10 @@ class CompleteForm(BootstrapMixin, forms.Form):
     category = CategoryChoiceField(queryset=Category.objects.none(), required=False)
     entry_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
     rollback_path = forms.CharField(required=False, max_length=500)
-    author = forms.CharField(max_length=120)
+    author = forms.CharField(max_length=120, initial="operator")
 
     def __init__(self, *args, brief=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["author"].initial = settings.DEFAULT_AUTHOR
         if brief is not None:
             self.fields["category"].queryset = brief.project.categories.all()
             self.fields["title"].initial = brief.title
@@ -251,7 +346,7 @@ class ServiceForm(BootstrapMixin, forms.ModelForm):
         model = Service
         fields = ["name", "slug", "default_host", "description", "sort_order", "is_active"]
         widgets = {
-            "name": forms.TextInput(attrs={"placeholder": "e.g. traefik"}),
+            "name": forms.TextInput(attrs={"placeholder": "e.g. lablog"}),
             "description": forms.Textarea(attrs={"rows": 2}),
         }
 
@@ -264,12 +359,46 @@ class ServiceForm(BootstrapMixin, forms.ModelForm):
         self.fields["default_host"].empty_label = "—"
 
 
+class PromptForm(BootstrapMixin, forms.Form):
+    """Title and target only. Version text is never edited from here."""
+
+    title = forms.CharField(max_length=200)
+    target = forms.CharField(max_length=200, required=False)
+    target_path = forms.CharField(max_length=300, required=False, label="Target path")
+
+
+class PromptCreateForm(PromptForm):
+    text = forms.CharField(widget=forms.Textarea(attrs={"rows": 16, "class": "font-monospace"}))
+    change_summary = forms.CharField(max_length=500, required=False, label="Change summary")
+    author = forms.CharField(max_length=120, initial="operator")
+    source = forms.CharField(max_length=120, required=False)
+    status = forms.ChoiceField(choices=PromptVersion.Status.choices, initial=PromptVersion.Status.DRAFT)
+
+
+class PromptVersionForm(BootstrapMixin, forms.Form):
+    text = forms.CharField(widget=forms.Textarea(attrs={"rows": 16, "class": "font-monospace"}))
+    change_summary = forms.CharField(max_length=500, required=False, label="Change summary")
+    author = forms.CharField(max_length=120, initial="operator")
+    status = forms.ChoiceField(choices=PromptVersion.Status.choices, initial=PromptVersion.Status.DRAFT)
+
+
+class PromptStatusForm(BootstrapMixin, forms.Form):
+    status = forms.ChoiceField(choices=PromptVersion.Status.choices)
+    result_summary = forms.CharField(
+        required=False, label="Result summary", widget=forms.Textarea(attrs={"rows": 6, "placeholder": "Markdown"})
+    )
+    applied_by = forms.CharField(max_length=120, required=False, label="Applied by")
+    changes = forms.CharField(
+        required=False, label="Changes", help_text="Comma-separated change refs, e.g. C-12, C-13"
+    )
+
+
 class GuestForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Guest
         fields = ["name", "slug", "vmid", "default_host", "description", "sort_order", "is_active"]
         widgets = {
-            "name": forms.TextInput(attrs={"placeholder": "e.g. docker-1"}),
+            "name": forms.TextInput(attrs={"placeholder": "e.g. ubuntu24-db"}),
             "vmid": forms.TextInput(attrs={"placeholder": "e.g. VM 108 or CT 800"}),
             "description": forms.Textarea(attrs={"rows": 2}),
         }
@@ -284,7 +413,7 @@ class GuestForm(BootstrapMixin, forms.ModelForm):
 
 
 class TokenForm(BootstrapMixin, forms.Form):
-    name = forms.CharField(max_length=120, widget=forms.TextInput(attrs={"placeholder": "e.g. ops-bot, Cursor"}))
+    name = forms.CharField(max_length=120, widget=forms.TextInput(attrs={"placeholder": "e.g. DocBot, ops-bot, Cursor"}))
     can_read = forms.BooleanField(required=False, initial=True, label="Read")
     can_write = forms.BooleanField(required=False, initial=True, label="Write")
     allow_mcp = forms.BooleanField(required=False, initial=True, label="MCP")

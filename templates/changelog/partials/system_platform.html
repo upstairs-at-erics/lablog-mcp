@@ -73,6 +73,15 @@
               </td>
             </tr>
           {% endfor %}
+          <tr>
+            <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">Swap</th>
+            <td class="text-white pe-4">
+              {% if host.swap.present %}
+                {{ host.swap.used }} / {{ host.swap.total }} <span class="small text-body-secondary">({{ host.swap.free }} free)</span>
+                {% include "partials/usage_bar.html" with pct=host.swap.pct tight=host.swap.tight %}
+              {% elif host.swap %}none{% else %}—{% endif %}
+            </td>
+          </tr>
           {% include "partials/system_row.html" with label="Uptime" value=host.uptime %}
         </tbody>
       </table>

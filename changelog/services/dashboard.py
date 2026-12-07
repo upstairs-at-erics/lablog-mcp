@@ -29,6 +29,11 @@ DAILY_LIMIT_DAYS = 120
 TOP_N = 5
 WEEKS = 26  # at most; leading weeks without changes are dropped down to MIN_WEEKS
 MIN_WEEKS = 8
+DAYS = 60
+MIN_DAYS = 14
+MONTHS = 18
+MIN_MONTHS = 6
+CHANGE_PERIODS = ("day", "week", "month")
 
 
 def _parse_change(text):
@@ -140,18 +145,44 @@ def _top(counter, n=TOP_N):
     return [{"name": name, "count": count, "pct": round(100 * count / high) if high else 0} for name, count in rows]
 
 
-def changelog_metrics(changes, today=None):
-    """Totals, recent activity, changes per week and the busiest hosts, guests, categories, projects and sources."""
+def _month_start(day):
+    return day.replace(day=1)
+
+
+def _shift_month(day, months):
+    index = day.month - 1 + months
+    return day.replace(year=day.year + index // 12, month=index % 12 + 1, day=1)
+
+
+def change_points(dates, today, period="week"):
+    """[(bucket start, count)] for day, week or month. Leading empty buckets drop away down to a minimum span."""
+    if period == "day":
+        starts = [today - timedelta(days=n) for n in range(DAYS - 1, -1, -1)]
+        return _bucketed(dates, starts, lambda day: day, MIN_DAYS)
+    if period == "month":
+        start = _month_start(today)
+        starts = [_shift_month(start, -n) for n in range(MONTHS - 1, -1, -1)]
+        return _bucketed(dates, starts, _month_start, MIN_MONTHS)
+    week_start = today - timedelta(days=today.weekday())
+    starts = [week_start - timedelta(weeks=n) for n in range(WEEKS - 1, -1, -1)]
+    return _bucketed(dates, starts, lambda day: day - timedelta(days=day.weekday()), MIN_WEEKS)
+
+
+def _bucketed(dates, starts, bucket, minimum):
+    per = Counter(bucket(day) for day in dates if day >= starts[0])
+    while len(starts) > minimum and not per[starts[0]]:
+        starts.pop(0)
+    return [(start, per[start]) for start in starts]
+
+
+def changelog_metrics(changes, today=None, period="week"):
+    """Totals, recent activity, changes per period and the busiest hosts, guests, categories, projects and sources."""
     today = today or timezone.localdate()
     rows = list(changes.values_list("entry_date", "host", "guest", "source", "category__name", "project__name"))
     dates = [row[0] for row in rows]
     last_30 = [d for d in dates if d > today - timedelta(days=30)]
     previous_30 = sum(1 for d in dates if today - timedelta(days=60) < d <= today - timedelta(days=30))
-    week_start = today - timedelta(days=today.weekday())
-    weeks = [week_start - timedelta(weeks=n) for n in range(WEEKS - 1, -1, -1)]
-    per_week = Counter(d - timedelta(days=d.weekday()) for d in dates if d >= weeks[0])
-    while len(weeks) > MIN_WEEKS and not per_week[weeks[0]]:
-        weeks.pop(0)
+    weeks = change_points(dates, today, "week")
     hosts, guests, sources, categories, projects = Counter(), Counter(), Counter(), Counter(), Counter()
     for _date, host, guest, source, category, project in rows:
         hosts.update(split_names(host))
@@ -168,10 +199,81 @@ def changelog_metrics(changes, today=None):
         "previous_30": previous_30,
         "trend": len(last_30) - previous_30,
         "active_days_30": len(set(last_30)),
-        "weeks": [(week, per_week[week]) for week in weeks],
+        "weeks": weeks,
+        "period": period if period in CHANGE_PERIODS else "week",
+        "points": change_points(dates, today, period if period in CHANGE_PERIODS else "week"),
         "top_hosts": _top(hosts),
         "top_guests": _top(guests),
         "top_sources": _top(sources),
         "top_categories": _top(categories),
         "top_projects": _top(projects),
     }
+
+
+SEVERITY_FILL = {
+    "debug": "var(--bs-secondary)",
+    "info": "var(--bs-primary)",
+    "success": "var(--bs-success)",
+    "warning": "var(--bs-warning)",
+    "error": "var(--bs-danger)",
+    "critical": "#9f1239",
+}
+CHART_DAILY_DAYS = 60
+CHART_WEEKS = 26
+
+
+def _chart_dates(days):
+    """(dates, step days). Daily across a short span, otherwise weekly, keeping the latest 26 weeks."""
+    if not days:
+        return [], 1
+    start, end = min(days), max(days)
+    step = 7 if (end - start).days > CHART_DAILY_DAYS else 1
+    if step == 7:
+        start -= timedelta(days=start.weekday())
+        end -= timedelta(days=end.weekday())
+        if (end - start).days > (CHART_WEEKS - 1) * 7:
+            start = end - timedelta(weeks=CHART_WEEKS - 1)
+    dates, cursor = [], start
+    while cursor <= end:
+        dates.append(cursor)
+        cursor += timedelta(days=step)
+    return dates, step
+
+
+def log_summary(spaces):
+    """Visible log spaces: counts, a severity mix, and that mix bucketed for the stacked chart. Entries are None when Redis is down."""
+    from changelog.services import logs
+
+    spaces = list(spaces)
+    active = sum(1 for space in spaces if space.is_active)
+    summary = {
+        "spaces": len(spaces), "active": active, "entries": None, "severities": [],
+        "dates": [], "chart_series": [], "chart_step": "daily", "error": "",
+    }
+    try:
+        history = logs.severity_history(space.slug for space in spaces)
+    except logs.LogError as exc:
+        summary["error"] = str(exc)
+        return summary
+    totals = history["totals"]
+    known = [(severity, totals[severity]) for severity in reversed(logs.SEVERITIES) if totals.get(severity)]
+    extra = [(severity, totals[severity]) for severity in sorted(totals) if severity not in logs.SEVERITIES]
+    dates, step = _chart_dates(history["days"])
+    folded = defaultdict(Counter)
+    for day, counts in history["by_day"].items():
+        bucket = day - timedelta(days=day.weekday()) if step == 7 else day
+        if dates and dates[0] <= bucket <= dates[-1]:
+            folded[bucket].update(counts)
+    order = [severity for severity in logs.SEVERITIES if any(folded[day][severity] for day in dates)]
+    order += [severity for severity in sorted({name for counts in folded.values() for name in counts}) if severity not in logs.SEVERITIES]
+    summary.update({
+        "entries": sum(totals.values()),
+        "severities": known + extra,
+        "dates": dates,
+        "chart_step": "weekly" if step == 7 else "daily",
+        "chart_series": [
+            {"label": severity, "color": SEVERITY_FILL.get(severity, "#adb5bd"), "values": [folded[day][severity] for day in dates]}
+            for severity in order
+        ],
+    })
+    return summary

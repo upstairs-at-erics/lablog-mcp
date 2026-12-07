@@ -5,7 +5,7 @@
     <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
   </div>
 {% else %}
-  <label class="form-label small text-body-secondary" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+  <label class="form-label{% if label_class %} {{ label_class }}{% else %} small text-body-secondary{% endif %}" for="{{ field.id_for_label }}">{{ field.label }}{% if live %}{% include "changelog/_live_mark.html" %}{% endif %}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
   {{ field }}
 {% endif %}
 {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}

@@ -25,4 +25,4 @@ USER 1000:1000
 EXPOSE 8005
 
 ENTRYPOINT ["/app/docker/entrypoint.sh"]
-CMD ["gunicorn", "lablog_project.wsgi:application", "--bind", "0.0.0.0:8005", "--workers", "2", "--threads", "4", "--access-logfile", "-"]
+CMD ["gunicorn", "-c", "gunicorn.conf.py", "lablog_project.wsgi:application"]

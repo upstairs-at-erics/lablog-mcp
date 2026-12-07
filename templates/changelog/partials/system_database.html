@@ -46,6 +46,9 @@
           {% include "partials/system_row.html" with label="Change entries" value=database.counts.changes|stringformat:"s" %}
           {% include "partials/system_row.html" with label="Briefs" value=database.counts.briefs|stringformat:"s" %}
           {% include "partials/system_row.html" with label="Brief notes" value=database.counts.notes|stringformat:"s" %}
+          {% include "partials/system_row.html" with label="Prompts" value=database.counts.prompts|stringformat:"s" %}
+          {% include "partials/system_row.html" with label="Prompt versions" value=database.counts.prompt_versions|stringformat:"s" %}
+          {% include "partials/system_row.html" with label="Milestones" value=database.counts.milestones|stringformat:"s" %}
           {% include "partials/system_row.html" with label="API tokens" value=database.counts.tokens|stringformat:"s" %}
         </tbody>
       </table>

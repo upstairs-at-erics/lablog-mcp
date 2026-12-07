@@ -1,57 +1,75 @@
 {% extends "base.html" %}
+{% load bootstrap_icons %}
 {% block title %}Services · LabLog{% endblock %}
 {% block content %}
 <div class="container py-5">
-  {% include "partials/page_header.html" with icon="bi-gear-wide-connected" title="Services" subtitle="The service / app list offered on change and brief forms. Bots can manage it through /api/v1/services/ or the MCP service tools." %}
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    {% include "partials/page_header.html" with icon="bi-gear-wide-connected" title="Services" subtitle="The service / app list offered on change and brief forms. Bots can manage it through /api/v1/services/ or the MCP service tools." margin="mb-0" %}
+    <button class="btn btn-info" type="button" data-bs-toggle="modal" data-bs-target="#add-service"><i class="bi bi-plus-lg me-1"></i> Add service</button>
+  </div>
 
-  <div class="row g-4">
-    <div class="col-lg-8">
-      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
-        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-list-ul me-1"></i> Services</h2></div>
-        <div class="table-responsive">
-          <table class="table table-sm table-striped align-middle mb-0" id="service-table">
-            <thead>
-              <tr class="small text-body-secondary">
-                <th class="ps-4 fw-normal">Name</th><th class="fw-normal">Default host</th><th class="fw-normal">Description</th>
-                <th class="fw-normal">Used by</th><th class="fw-normal">Status</th><th class="pe-4"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for service in services %}
-                <tr>
-                  <td class="ps-4 text-white">{{ service.name }}<br><code class="small">{{ service.slug }}</code></td>
-                  <td class="small">{% if service.default_host %}<i class="bi bi-hdd-rack me-1"></i>{{ service.default_host.name }}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
-                  <td class="small text-body-secondary">{{ service.description|default:""|truncatechars:80 }}</td>
-                  <td class="small text-body-secondary">{{ service.usage_count }}</td>
-                  <td>{% if service.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Retired</span>{% endif %}</td>
-                  <td class="pe-4 text-end text-nowrap">
-                    <a class="btn btn-sm btn-outline-info" href="{% url 'service_edit' service.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
-                    <form method="post" action="{% url 'service_delete' service.pk %}" class="d-inline" data-confirm="Delete service {{ service.name }}? Changes and briefs keep the name as text.">
-                      {% csrf_token %}<button class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></button>
-                    </form>
-                  </td>
-                </tr>
-              {% empty %}
-                <tr><td colspan="6" class="text-center small text-body-secondary py-4">No services yet.</td></tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-lg-4">
-      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
-        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-plus-circle me-1"></i> Add service</h2></div>
-        <div class="card-body p-4">
-          <form method="post">
-            {% csrf_token %}
-            {% include "partials/form_fields.html" with form=form %}
-            <button class="btn btn-info w-100 mt-2" type="submit"><i class="bi bi-plus-lg me-1"></i> Add service</button>
-          </form>
-        </div>
-      </div>
+  <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle mb-0" id="service-table">
+        <thead>
+          <tr class="small">
+            <th class="ps-4 fw-normal" aria-sort="{% if sort == 'name' %}ascending{% elif sort == '-name' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'name' or sort == '-name' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.name }}">Name {% md_icon sort_icon.name size="1em" %}</a></th>
+            <th class="fw-normal" aria-sort="{% if sort == 'host' %}ascending{% elif sort == '-host' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'host' or sort == '-host' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.host }}">Default host {% md_icon sort_icon.host size="1em" %}</a></th>
+            <th class="fw-normal text-body-secondary">Description</th>
+            <th class="fw-normal" aria-sort="{% if sort == 'used' %}ascending{% elif sort == '-used' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'used' or sort == '-used' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.used }}">Used by {% md_icon sort_icon.used size="1em" %}</a></th>
+            <th class="fw-normal" aria-sort="{% if sort == 'status' %}ascending{% elif sort == '-status' %}descending{% else %}none{% endif %}"><a class="sort-head d-block text-decoration-none {% if sort == 'status' or sort == '-status' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.status }}">Status {% md_icon sort_icon.status size="1em" %}</a></th>
+            <th class="pe-4"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for service in services %}
+            <tr>
+              <td class="ps-4 text-white">{{ service.name }}<br><code class="small">{{ service.slug }}</code></td>
+              <td class="small">{% if service.default_host %}<i class="bi bi-hdd-rack me-1"></i>{{ service.default_host.name }}{% else %}<span class="text-body-secondary">—</span>{% endif %}</td>
+              <td class="small text-body-secondary">{{ service.description|default:""|truncatechars:80 }}</td>
+              <td class="small text-body-secondary">{{ service.usage_count }}</td>
+              <td>{% if service.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-secondary">Retired</span>{% endif %}</td>
+              <td class="pe-4 text-end text-nowrap">
+                <a class="icon-bare text-warning p-0 border-0 bg-transparent mx-1" href="{% url 'service_edit' service.pk %}" title="Edit service" aria-label="Edit {{ service.name }}">{% md_icon "pencil-outline" size="1.4em" %}</a>
+                <form method="post" action="{% url 'service_delete' service.pk %}" class="d-inline" data-confirm="Delete service {{ service.name }}? Changes and briefs keep the name as text.">
+                  {% csrf_token %}<button class="icon-bare text-danger p-0 border-0 bg-transparent mx-1" title="Delete service" aria-label="Delete {{ service.name }}">{% md_icon "delete-outline" size="1.4em" %}</button>
+                </form>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="text-center small text-body-secondary py-4">No services yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
 </div>
+
+<div class="modal fade" id="add-service" tabindex="-1" aria-labelledby="add-service-title" aria-hidden="true"{% if open_modal %} data-open-on-load{% endif %}>
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form method="post" class="modal-content bg-body-tertiary border-secondary-subtle rounded-4" novalidate>
+      {% csrf_token %}
+      <div class="modal-header border-secondary-subtle">
+        <h2 class="modal-title h6 fw-bold text-white" id="add-service-title"><i class="bi bi-plus-circle me-1"></i> Add service</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        {% if form.errors %}<div class="alert alert-danger py-2 small">Could not add that service; fix the fields below.</div>{% endif %}
+        {% include "partials/form_fields.html" with form=form %}
+      </div>
+      <div class="modal-footer border-secondary-subtle">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-info" type="submit"><i class="bi bi-plus-lg me-1"></i> Add service</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+  (function () {
+    var modal = document.getElementById("add-service");
+    if (modal && modal.hasAttribute("data-open-on-load")) bootstrap.Modal.getOrCreateInstance(modal).show();
+  })();
+</script>
 {% endblock %}

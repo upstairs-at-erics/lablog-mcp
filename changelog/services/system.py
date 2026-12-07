@@ -21,8 +21,23 @@ from django.db import DatabaseError, connection
 from django.utils import timezone
 from django.utils.html import format_html
 
-from changelog.models import ApiToken, Brief, BriefNote, Category, ChangeEntry, Project, SystemSnapshot
-from changelog.services.charts import time_series_svg
+from changelog.models import (
+    ApiToken,
+    Brief,
+    BriefNote,
+    Category,
+    ChangeEntry,
+    LogRetentionSetting,
+    LogSpace,
+    LogStreamSnapshot,
+    Milestone,
+    Project,
+    Prompt,
+    PromptVersion,
+    SystemSnapshot,
+)
+from changelog.services import logs
+from changelog.services.charts import series_style, time_series_multi_svg, time_series_svg
 
 SUBPROCESS_TIMEOUT_SECONDS = 1
 HISTORY_DAYS = 60
@@ -206,14 +221,29 @@ def _disk(path, label):
 
 
 def _disks():
-    disks = [_disk("/", "Disk")]
-    data_dir = Path(settings.DATABASES["default"]["NAME"]).parent
-    try:
-        if os.stat("/").st_dev != os.stat(data_dir).st_dev:
-            disks.append(_disk(data_dir, "Disk data/"))
-    except OSError:
-        pass
-    return [d for d in disks if d]
+    return [disk for disk in (_disk("/", "Disk"),) if disk]
+
+
+def _swap():
+    """Swap from /proc/meminfo, in the same used / total (free) shape as a disk."""
+    info = {}
+    for line in (_read("/proc/meminfo") or "").splitlines():
+        key, _, value = line.partition(":")
+        if key in {"SwapTotal", "SwapFree"} and value.strip():
+            info[key] = int(value.split()[0])
+    total = info.get("SwapTotal")
+    if total is None:
+        return None
+    free = info.get("SwapFree", 0)
+    used = max(0, total - free)
+    return {
+        "used": size_label(used * 1024),
+        "total": size_label(total * 1024),
+        "free": size_label(free * 1024),
+        "pct": percent(used, total),
+        "tight": bool(total) and free < total * TIGHT_SHARE,
+        "present": total > 0,
+    }
 
 
 def _uptime():
@@ -235,6 +265,7 @@ def get_host():
         "temperature": _temperature(),
         "load": _load(),
         "memory": _memory(),
+        "swap": _swap(),
         "disks": _disks(),
         "uptime": _uptime(),
     }
@@ -266,6 +297,9 @@ def row_counts():
         "changes": ChangeEntry.objects.count(),
         "briefs": Brief.objects.count(),
         "notes": BriefNote.objects.count(),
+        "prompts": Prompt.objects.count(),
+        "prompt_versions": PromptVersion.objects.count(),
+        "milestones": Milestone.objects.count(),
         "tokens": ApiToken.objects.count(),
     }
 
@@ -426,6 +460,139 @@ def size_history(snapshots):
     }
 
 
+# -- Redis (Logger streams) -----------------------------------------------------------
+
+
+def _hour_start(moment):
+    return moment.replace(minute=0, second=0, microsecond=0)
+
+
+def memory_label(n_bytes):
+    """`812.0 KB` / `3.4 MB` (the size charts' unit choice); None when unknown."""
+    if n_bytes is None:
+        return None
+    unit, scale = size_unit(n_bytes)
+    return f"{n_bytes / scale:.1f} {unit}"
+
+
+def record_stream_snapshots(force=False, stats=None):
+    """
+    At most one LogStreamSnapshot per log space per clock hour (unless forced), pruning those older than
+    SNAPSHOT_RETENTION. `stats` is a logs.stream_stats() result to reuse; without it Redis is read, and a
+    Redis that is down or unset records nothing. Returns the snapshots taken.
+    """
+    now = timezone.now()
+    if not force and LogStreamSnapshot.objects.filter(recorded_at__gte=_hour_start(now)).exists():
+        return []
+    spaces = list(LogSpace.objects.only("pk", "slug"))
+    if stats is None:
+        try:
+            stats = logs.stream_stats(space.slug for space in spaces)
+        except logs.LogError:
+            return []
+    LogStreamSnapshot.objects.filter(recorded_at__lt=now - SNAPSHOT_RETENTION).delete()
+    return LogStreamSnapshot.objects.bulk_create([
+        LogStreamSnapshot(log_space=space, entries=stats[space.slug]["entries"],
+                          memory_bytes=stats[space.slug]["memory_bytes"] or 0)
+        for space in spaces if space.slug in stats
+    ])
+
+
+def stream_history(days=HISTORY_DAYS):
+    since = timezone.now() - timezone.timedelta(days=days)
+    return list(LogStreamSnapshot.objects.filter(recorded_at__gte=since).select_related("log_space").order_by("recorded_at"))
+
+
+def redis_overview():
+    """
+    The Redis tab's Log Streams card: every log space (inactive ones too) with its stream's length, memory
+    and first/last entry times, plus totals. `ok` is False with `error` set when Redis is down or unset.
+    """
+    spaces = list(LogSpace.objects.select_related("project"))
+    info = {
+        "ok": False,
+        "error": "",
+        "url": logs.redis_url_label(),
+        "retention": LogRetentionSetting.load(),
+        "rows": [],
+        "stats": {},
+        "total_entries": 0,
+        "total_memory": None,
+    }
+    try:
+        info["stats"] = logs.stream_stats(space.slug for space in spaces)
+    except logs.LogError as exc:
+        info["error"] = str(exc)
+        return info
+    total_entries = total_memory = 0
+    for index, space in enumerate(spaces):
+        stat = info["stats"][space.slug]
+        color, dashed = series_style(index)
+        total_entries += stat["entries"]
+        total_memory += stat["memory_bytes"] or 0
+        info["rows"].append({
+            "space": space, **stat, "memory": memory_label(stat["memory_bytes"]), "color": color, "dashed": dashed,
+        })
+    info.update(ok=True, total_entries=total_entries, total_memory=memory_label(total_memory))
+    return info
+
+
+STREAM_SORTS = ("stream", "project", "entries", "memory", "oldest", "newest")
+
+
+def sort_stream_rows(rows, sort):
+    """Order the Redis tab's stream rows. Blank memory and dates stay at the bottom either way."""
+    text = (sort or "").strip()
+    descending = text.startswith("-")
+    column = text[1:] if descending else text
+    if column not in STREAM_SORTS:
+        return rows
+    name = lambda row: row["space"].name.casefold()
+    if column == "stream":
+        return sorted(rows, key=name, reverse=descending)
+    if column == "project":
+        return sorted(rows, key=lambda row: (row["space"].project.name.casefold(), name(row)), reverse=descending)
+    field = {"entries": "entries", "memory": "memory_bytes", "oldest": "oldest", "newest": "newest"}[column]
+    known = [row for row in rows if row.get(field) is not None]
+    unknown = [row for row in rows if row.get(field) is None]
+    known.sort(key=lambda row: (row[field], name(row)), reverse=descending)
+    return known + unknown
+
+
+def stream_growth(snapshots):
+    """The Redis tab's growth chart: each visible log space's stream memory over time, one shared KB/MB unit.
+
+    Hidden spaces (the perf-check self-test) are left out, including from the scale, so that line cannot
+    flatten the streams created in Logger.
+    """
+    snapshots = [snapshot for snapshot in snapshots if not snapshot.log_space.is_hidden]
+    order = {pk: index for index, pk in enumerate(LogSpace.objects.values_list("pk", flat=True))}
+    by_space = {}
+    for snapshot in snapshots:
+        by_space.setdefault(snapshot.log_space_id, (snapshot.log_space, []))[1].append(
+            (snapshot.recorded_at, snapshot.memory_bytes)
+        )
+    unit, scale = size_unit(max((s.memory_bytes for s in snapshots), default=0))
+    series = []
+    for pk, (space, points) in sorted(by_space.items(), key=lambda item: order.get(item[0], len(order))):
+        color, dashed = series_style(order.get(pk, 0))
+        series.append({
+            "label": space.name, "color": color, "dashed": dashed,
+            "points": [(moment, size / scale) for moment, size in points],
+        })
+    hours = sorted({_hour_start(s.recorded_at) for s in snapshots})
+    chart = ""
+    if len(hours) > 1:
+        chart = time_series_multi_svg(series, height=120, unit=unit, label="Log stream memory over time")
+    return {
+        "chart": chart,
+        "samples": len(hours),
+        "unit": unit,
+        "streams": len(series),
+        "span": span_label(snapshots[-1].recorded_at - snapshots[0].recorded_at) if snapshots else "",
+    }
+
+
 def _number(value):
     return f"{value:,.0f}" if float(value).is_integer() else f"{value:,.1f}"
 
@@ -493,6 +660,7 @@ def status_summary():
             "kernel": host["kernel"],
             "uptime": host["uptime"],
             "memory": host["memory"],
+            "swap": host["swap"],
             "disks": host["disks"],
         },
         "database": {

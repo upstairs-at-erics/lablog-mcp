@@ -4,7 +4,7 @@
 {% endif %}
 {% for field in form %}
   {% if field.is_hidden %}{{ field }}{% else %}
-  <div class="mb-3{% if field.field.widget.input_type == 'checkbox' %} form-check{% endif %}" id="field-{{ field.name }}">
+  <div class="mb-3{% if field.field.widget.input_type == 'checkbox' %} form-check{% endif %}" id="field-{% if id_prefix %}{{ id_prefix }}-{% endif %}{{ field.name }}">
     {% if field.field.widget.input_type == 'checkbox' %}
       {{ field }}
       <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>

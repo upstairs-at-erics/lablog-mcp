@@ -11,7 +11,7 @@ from changelog.tests.conftest import BearerClient
 
 
 def test_token_format_and_only_hash_stored(db):
-    token, raw = create_token("ops-bot")
+    token, raw = create_token("DocBot")
     assert re.fullmatch(r"llg_[A-Za-z0-9_\-]{43}", raw)
     assert token.prefix == raw[:8] and token.prefix.startswith("llg_")
     assert token.token_hash == hashlib.sha256(raw.encode()).hexdigest()
@@ -58,11 +58,11 @@ def test_api_request_tracks_last_used_ip(db):
 
 
 def test_web_create_shows_token_once(auth_client):
-    response = auth_client.post(reverse("token_list"), {"name": "ops-bot", "can_read": "on", "allow_mcp": "on"})
+    response = auth_client.post(reverse("token_list"), {"name": "mini lab bot", "can_read": "on", "allow_mcp": "on"})
     assert response.status_code == 302
     page = auth_client.get(reverse("token_list"))
     raw = page.context["revealed"]["raw"]
-    token = ApiToken.objects.get(name="ops-bot")
+    token = ApiToken.objects.get(name="mini lab bot")
     assert token.can_read and not token.can_write and token.allow_mcp
     assert token.token_hash == hashlib.sha256(raw.encode()).hexdigest()
     assert raw in page.content.decode() and "will not be shown again" in page.content.decode()
@@ -72,10 +72,34 @@ def test_web_create_shows_token_once(auth_client):
 
 
 def test_web_list_shows_prefix_scopes_and_status(auth_client):
-    token, _raw = create_token("ops-bot", can_write=False)
+    token, _raw = create_token("DocBot", can_write=False)
     body = auth_client.get(reverse("token_list")).content.decode()
-    assert f"{token.prefix}…" in body and "ops-bot" in body and "Active" in body
+    assert f"{token.prefix}…" in body and "DocBot" in body and "Active" in body
     assert "/api/v1/" in body and "/mcp" in body and "Authorization: Bearer &lt;token&gt;" in body
+    assert 'data-bs-target="#add-token"' in body and 'id="add-token"' in body and "col-lg-4" not in body
+    assert body.index("Tokens") < body.index("Quick reference")
+
+
+def test_web_edit_token_modal_saves_name_and_scopes(auth_client):
+    token, raw = create_token("DocBot", can_write=True)
+    page = auth_client.get(reverse("token_list")).content.decode()
+    assert f'data-bs-target="#edit-token-{token.pk}"' in page
+    assert "mdi-pencil-outline" in page and "mdi-autorenew" in page and "mdi-delete-outline" in page
+    assert "btn-outline" not in page[page.index("<table"):page.index("Quick reference")]
+    response = auth_client.post(
+        reverse("token_list"),
+        {"edit_pk": token.pk, f"{token.pk}-name": "Doc", f"{token.pk}-can_read": "on", f"{token.pk}-allow_mcp": "on"},
+    )
+    assert response.status_code == 302
+    token.refresh_from_db()
+    assert token.name == "Doc" and token.can_read and not token.can_write and token.allow_mcp
+    assert authenticate_raw(raw).pk == token.pk
+    invalid = auth_client.post(reverse("token_list"), {"edit_pk": token.pk, f"{token.pk}-name": ""})
+    body = invalid.content.decode()
+    modal = body[body.index(f'id="edit-token-{token.pk}"'):]
+    assert "data-open-on-load" in modal[:modal.index(">")]
+    token.refresh_from_db()
+    assert token.name == "Doc"
 
 
 def test_web_rotate_toggle_delete(auth_client):

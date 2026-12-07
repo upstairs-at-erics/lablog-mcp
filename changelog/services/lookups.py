@@ -1,13 +1,16 @@
 """
 Resolve the loose references API clients and bots send: a project by ref (`P-1`), ID, slug or name, a
-category by ID, slug or name, a brief by ref (`B-12`), ID or slug, a change by ref (`C-145`) or ID. Each raises LookupFailed with a message fit to show the caller.
+category by ID, slug or name, a brief by ref (`B-12`), ID or slug, a change by ref (`C-145`) or ID, a
+milestone by ref (`M-12`) or ID. Each raises LookupFailed with a message fit to show the caller.
 """
 
 import re
 
 from django.db.models import Q
 
-from changelog.models import Brief, Category, ChangeEntry, Guest, Host, Project, Service
+from changelog.models import (
+    Brief, Category, ChangeEntry, Guest, Host, LogSpace, Milestone, Project, Prompt, PromptVersion, Service,
+)
 from changelog.namelists import join_names, split_names
 
 
@@ -135,7 +138,7 @@ def parse_change_ref(value):
 
 
 def resolve_change(value):
-    """A change entry by ref (`C-145`) or ID."""
+    """A change entry by ref (`C-145`) or ID. Changes have no slug column, so any other string is unknown."""
     if isinstance(value, ChangeEntry):
         return value
     if value is None or value == "":
@@ -162,6 +165,113 @@ def resolve_brief(value):
         match = qs.filter(pk=pk).first()
     if match is None:
         raise LookupFailed(f"Unknown brief '{value}'.")
+    return match
+
+
+MILESTONE_REF_RE = re.compile(r"^m-?\s*(\d+)$", re.IGNORECASE)
+
+
+def parse_milestone_ref(value):
+    """The primary key in a milestone ref like `M-12` or `m12`; None if `value` isn't one."""
+    match = MILESTONE_REF_RE.match(str(value or "").strip())
+    return int(match.group(1)) if match else None
+
+
+def resolve_milestone(value):
+    """A milestone by ref (`M-12`) or ID."""
+    if isinstance(value, Milestone):
+        return value
+    if value is None or value == "":
+        raise LookupFailed("Milestone ref (e.g. M-12) or id is required.")
+    text = str(value).strip()
+    pk = int(text) if text.isdigit() else parse_milestone_ref(text)
+    match = Milestone.objects.select_related("project").filter(pk=pk).first() if pk else None
+    if match is None:
+        raise LookupFailed(f"Unknown milestone '{value}'.")
+    return match
+
+
+PROMPT_REF_RE = re.compile(r"^i-?\s*(\d+)(?:\s*(?:v|\.|@|/)\s*(\d+))?$", re.IGNORECASE)
+
+
+def parse_prompt_ref(value):
+    """`(prompt pk, version number or None)` from `I-1`, `i1`, `I-1 v3`, `I-1v3`, `I-1.3`, `I-1@3` or `I-1/3`."""
+    match = PROMPT_REF_RE.match(str(value or "").strip())
+    if not match:
+        return None
+    version = int(match.group(2)) if match.group(2) else None
+    return int(match.group(1)), version
+
+
+def resolve_prompt(value):
+    """A prompt by ref (`I-1`) or ID. A bare integer is the prompt id, never a version."""
+    if isinstance(value, Prompt):
+        return value
+    if value is None or value == "":
+        raise LookupFailed("Prompt ref (e.g. I-1) or id is required.")
+    text = str(value).strip()
+    parsed = parse_prompt_ref(text)
+    pk = int(text) if text.isdigit() else (parsed[0] if parsed else None)
+    match = Prompt.objects.select_related("brief__project").filter(pk=pk).first() if pk else None
+    if match is None:
+        raise LookupFailed(f"Unknown prompt '{value}'.")
+    return match
+
+
+def resolve_prompt_version(value, version=None):
+    """
+    A version from `I-1 v3` (or `.` `@` `/`), a prompt ref plus a version number or `"latest"`, or a prompt
+    ref alone (the latest version).
+    """
+    if isinstance(value, PromptVersion):
+        return value
+    if value is None or value == "":
+        raise LookupFailed("Prompt ref (e.g. I-1 v3) or id is required.")
+    text = str(value).strip()
+    parsed = parse_prompt_ref(text)
+    if text.isdigit():
+        prompt = resolve_prompt(text)
+        number = version
+    elif parsed:
+        prompt = resolve_prompt(parsed[0])
+        number = parsed[1] if parsed[1] is not None else version
+    else:
+        raise LookupFailed(f"Unknown prompt '{value}'.")
+    if number in (None, "", "latest"):
+        match = prompt.versions.order_by("-number").first()
+        if match is None:
+            raise LookupFailed(f"Prompt {prompt.ref} has no versions.")
+        return match
+    try:
+        number = int(number)
+    except (TypeError, ValueError) as exc:
+        raise LookupFailed(f"Prompt {prompt.ref} has no version {version}.") from exc
+    match = prompt.versions.filter(number=number).first()
+    if match is None:
+        latest = prompt.versions.order_by("-number").values_list("number", flat=True).first()
+        latest_label = latest if latest is not None else "none"
+        raise LookupFailed(f"Prompt {prompt.ref} has no version {number} (latest is {latest_label}).")
+    return match
+
+
+LOG_SPACE_REF_RE = re.compile(r"^l-?\s*(\d+)$", re.IGNORECASE)
+
+
+def resolve_log_space(value):
+    """A log space by slug, ref (`L-3`) or ID."""
+    if isinstance(value, LogSpace):
+        return value
+    if value is None or value == "":
+        raise LookupFailed("Log space slug, ref (e.g. L-3) or id is required.")
+    text = str(value).strip()
+    qs = LogSpace.objects.select_related("project")
+    match = qs.filter(slug=text).first() or qs.filter(slug=text.lower()).first()
+    if match is None and text.isdigit():
+        match = qs.filter(pk=int(text)).first()
+    if match is None and (ref := LOG_SPACE_REF_RE.match(text)):
+        match = qs.filter(pk=int(ref.group(1))).first()
+    if match is None:
+        raise LookupFailed(f"Unknown log space '{value}'.")
     return match
 
 

@@ -2,6 +2,8 @@
 Web UI. Every read page is open (the app sits behind Tailscale); anything that changes data needs a login.
 """
 
+from collections import defaultdict
+from datetime import timedelta
 from itertools import groupby
 from urllib.parse import urlencode
 
@@ -11,35 +13,42 @@ from django.contrib.auth.views import redirect_to_login
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Count, ProtectedError
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from changelog.focus import get_focused_project
 from changelog.services.live import live_stamp, parse_keys
-from changelog.forms import BriefForm, CategoryForm, ChangeEntryForm, CompleteForm, NoteForm, ProjectForm
-from changelog.models import Brief, Category, ChangeEntry, Guest, Host, Project, Service
+from changelog.forms import BriefForm, CategoryForm, ChangeEntryForm, CompleteForm, MilestoneForm, NoteForm, ProjectForm
+from changelog.models import Brief, Category, ChangeEntry, Guest, Host, LogSpace, Milestone, Project, Service
 from changelog.services import briefs as workflow
 from changelog.services import dashboard as dash
-from changelog.services.charts import bar_chart_svg, multi_line_svg
-from changelog.services.lookups import parse_brief_ref, parse_change_ref
+from changelog.services import logs
+from changelog.services.charts import _month_label, bar_chart_svg, multi_line_svg, stacked_area_svg
+from changelog.services.lookups import LookupFailed, parse_brief_ref, parse_change_ref, parse_milestone_ref, resolve_prompt_version
+from changelog.services.markdown_render import render_markdown
 from changelog.services.filters import (
     BRIEF_SORTS,
     CHANGE_FILTER_KEYS,
     CHANGE_SORTS,
     DEFAULT_BRIEF_SORT,
     DEFAULT_CHANGE_SORT,
+    MILESTONE_FILTER_KEYS,
     filter_briefs,
     filter_changes,
+    filter_milestones,
     sort_choices,
 )
 
 CHANGES_PER_PAGE = 50
 BRIEFS_PER_PAGE = 50
+MILESTONES_PER_PAGE = 50
 # The navbar Project Focus owns `project`, so it is neither a page filter nor remembered per page.
 CHANGE_LIST_KEYS = [key for key in CHANGE_FILTER_KEYS if key != "project"] + ["sort"]
 BRIEF_LIST_KEYS = ["status", "priority", "host", "guest", "service", "q", "sort"]
+MILESTONE_LIST_KEYS = [key for key in MILESTONE_FILTER_KEYS if key != "project"]
 
 
 def _scoped_params(request, project):
@@ -62,21 +71,23 @@ def filter_options(model, current=""):
     return names
 
 
-def restore_or_remember(request, name, keys, defaults=None):
+def restore_or_remember(request, name, keys, defaults=None, passthrough=()):
     """
     Keeps a list page's filter/sort settings in the session. A bare visit restores the saved query (by
     redirect, so links and the address bar stay honest); `?reset` forgets it; any visit carrying one of
     `keys` (even blank) saves the ones that are neither blank nor their default. Returns a redirect or None.
+    `passthrough` params (view-only state such as a highlight term) don't count as filters and ride along.
     """
     defaults = defaults or {}
     session_key = f"lablog_filters:{name}"
+    carried = {key: request.GET[key] for key in passthrough if request.GET.get(key)}
     if "reset" in request.GET:
         request.session.pop(session_key, None)
-        return redirect(request.path)
-    if not request.GET:
+        return redirect(f"{request.path}?{urlencode(carried)}" if carried else request.path)
+    if not set(request.GET) - set(passthrough):
         saved = {key: value for key, value in (request.session.get(session_key) or {}).items() if key in keys}
         if saved:
-            return redirect(f"{request.path}?{urlencode(saved)}")
+            return redirect(f"{request.path}?{urlencode({**saved, **carried})}")
         return None
     if any(key in request.GET for key in keys):
         request.session[session_key] = {
@@ -100,8 +111,33 @@ def live_stamp_view(request):
     return JsonResponse({"stamp": live_stamp(parse_keys(request.GET.get("keys")))})
 
 
+CHANGE_LAYOUTS = ("compact", "standard")
+CHANGE_LAYOUT_KEY = "lablog_filters:changelog:layout"
+
+
+def _remember_change_layout(request):
+    """Compact is the default and is not written into the address. Standard is remembered and kept on the URL."""
+    raw = request.GET.get("layout", "").strip()
+    if "layout" in request.GET and raw not in CHANGE_LAYOUTS:
+        request.session.pop(CHANGE_LAYOUT_KEY, None)
+        params = request.GET.copy()
+        params.pop("layout")
+        return redirect(f"{request.path}?{params.urlencode()}" if params else request.path)
+    if raw == "standard":
+        request.session[CHANGE_LAYOUT_KEY] = "standard"
+    elif raw == "compact":
+        request.session.pop(CHANGE_LAYOUT_KEY, None)
+    elif request.session.get(CHANGE_LAYOUT_KEY) == "standard":
+        params = request.GET.copy()
+        params["layout"] = "standard"
+        return redirect(f"{request.path}?{params.urlencode()}")
+    return None
+
+
 def changelog(request):
-    if restored := restore_or_remember(request, "changelog", CHANGE_LIST_KEYS, {"sort": DEFAULT_CHANGE_SORT}):
+    if restored := _remember_change_layout(request):
+        return restored
+    if restored := restore_or_remember(request, "changelog", CHANGE_LIST_KEYS, {"sort": DEFAULT_CHANGE_SORT}, passthrough=["layout"]):
         return restored
     project = get_focused_project(request)
     params = _scoped_params(request, project)
@@ -129,6 +165,7 @@ def changelog(request):
             "service_options": filter_options(Service, filters["service"]),
             "customised": any(filters.values()) or sort != DEFAULT_CHANGE_SORT,
             "page_query": _query_without(request, "page"),
+            "layout": "standard" if request.GET.get("layout") == "standard" else "compact",
         },
     )
 
@@ -155,7 +192,9 @@ def change_detail(request, pk):
     """The change page: an editable form when logged in, read-only otherwise."""
     if login := _login_to_post(request):
         return login
-    entry = get_object_or_404(ChangeEntry.objects.select_related("project", "category", "brief"), pk=pk)
+    entry = get_object_or_404(
+        ChangeEntry.objects.select_related("project", "category", "brief", "prompt_version__prompt__brief"), pk=pk
+    )
     form = None
     if request.user.is_authenticated:
         form = ChangeEntryForm(request.POST or None, instance=entry)
@@ -170,6 +209,15 @@ def _change_form(request):
         initial["project"] = project
     if brief := Brief.objects.filter(slug=request.GET.get("brief", "")).first():
         initial.update(brief=brief, project=brief.project, host=brief.host, guest=brief.guest, service=brief.service)
+    if raw := request.GET.get("prompt_version"):
+        try:
+            version = resolve_prompt_version(raw)
+        except LookupFailed:
+            version = None
+        if version is not None:
+            initial["prompt_version"] = version
+            initial.setdefault("brief", version.prompt.brief)
+            initial.setdefault("project", version.prompt.brief.project)
     form = ChangeEntryForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid() and (saved := _save_change(request, form)):
         return redirect(saved)
@@ -248,6 +296,22 @@ def brief_list(request):
     )
 
 
+def _brief_prompts(brief):
+    from changelog.prompt_views import prompts_for_brief
+
+    return prompts_for_brief(brief)
+
+
+@login_required
+@require_POST
+def markdown_preview(request):
+    """Sanitised HTML for a markdown field, so the editor can preview as you type."""
+    html = render_markdown(request.POST.get("text", ""))
+    if not html:
+        html = '<span class="text-body-secondary">Markdown preview</span>'
+    return HttpResponse(html)
+
+
 def brief_detail(request, slug):
     """The brief page: an editable form (plus notes and linked changes) when logged in, read-only otherwise."""
     if login := _login_to_post(request):
@@ -262,10 +326,37 @@ def brief_detail(request, slug):
     form = None
     if request.user.is_authenticated:
         form = BriefForm(request.POST or None, instance=brief)
+        autosave = request.headers.get("X-Autosave") == "1"
+        previous_status = brief.status
         if request.method == "POST" and form.is_valid():
-            saved = form.save()
-            messages.success(request, "Brief saved.")
-            return redirect(saved)
+            # The bound form has already written the new status onto the instance. Put the old one
+            # back so update_status records "old → new" the same way a note or an MCP status change does.
+            recorded = True
+            if form.cleaned_data["status"] != previous_status:
+                brief.status = previous_status
+                try:
+                    workflow.update_status(
+                        brief,
+                        form.cleaned_data["status"],
+                        author="operator",
+                        rejection_reason=form.cleaned_data.get("rejection_reason", ""),
+                    )
+                except workflow.WorkflowError as exc:
+                    recorded = False
+                    if autosave:
+                        return JsonResponse({"ok": False, "errors": {"status": [str(exc)]}}, status=400)
+                    form.add_error("status", str(exc))
+            if recorded:
+                form.save()
+                if autosave:
+                    return JsonResponse({"ok": True})
+                messages.success(request, "Brief saved.")
+                return redirect(brief)
+        if autosave and request.method == "POST":
+            return JsonResponse(
+                {"ok": False, "errors": {key: [str(item) for item in value] for key, value in form.errors.items()}},
+                status=400,
+            )
     return render(
         request,
         "changelog/brief_detail.html",
@@ -274,6 +365,7 @@ def brief_detail(request, slug):
             "form": form,
             "notes": brief.notes.all(),
             "changes": brief.changes.select_related("project", "category"),
+            "prompts": _brief_prompts(brief),
             # Distinct ids so they don't clash with the edit form's fields on the same page.
             "note_form": NoteForm(auto_id="note_%s"),
             "complete_form": CompleteForm(brief=brief, auto_id="complete_%s"),
@@ -368,24 +460,138 @@ def brief_complete(request, slug):
     return redirect(brief)
 
 
+# -- milestones -----------------------------------------------------------------------
+
+
+def milestone_list(request):
+    if restored := restore_or_remember(request, "milestones", MILESTONE_LIST_KEYS):
+        return restored
+    project = get_focused_project(request)
+    params = _scoped_params(request, project)
+    page = Paginator(filter_milestones(params), MILESTONES_PER_PAGE).get_page(request.GET.get("page"))
+    filters = {key: params.get(key, "") for key in MILESTONE_LIST_KEYS}
+    return render(
+        request,
+        "changelog/milestone_list.html",
+        {
+            "project": project,
+            "page": page,
+            "total": page.paginator.count,
+            "filters": filters,
+            "filtered": any(filters.values()),
+            "page_query": _query_without(request, "page"),
+        },
+    )
+
+
+def milestone_detail(request, pk):
+    """The milestone page: an editable form when logged in, read-only otherwise."""
+    if login := _login_to_post(request):
+        return login
+    milestone = get_object_or_404(Milestone.objects.select_related("project"), pk=pk)
+    form = None
+    if request.user.is_authenticated:
+        form = MilestoneForm(request.POST or None, instance=milestone)
+        if request.method == "POST" and form.is_valid():
+            saved = form.save()
+            messages.success(request, "Milestone saved.")
+            return redirect(saved)
+    return render(request, "changelog/milestone_detail.html", {"milestone": milestone, "form": form})
+
+
+def milestone_ref(request, ref):
+    """`/milestones/M-12/` (the ref a bot quotes) redirects to the milestone."""
+    pk = parse_milestone_ref(ref)
+    if pk is None:
+        raise Http404("No milestone with that ref.")
+    return redirect(get_object_or_404(Milestone, pk=pk))
+
+
+@login_required
+def milestone_create(request):
+    initial = {}
+    if project := Project.objects.filter(slug=request.GET.get("project", "")).first() or get_focused_project(request):
+        initial["project"] = project
+    form = MilestoneForm(request.POST or None, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        saved = form.save()
+        messages.success(request, "Milestone saved.")
+        return redirect(saved)
+    return render(request, "changelog/milestone_form.html", {"form": form})
+
+
+@login_required
+def milestone_edit(request, pk):
+    """Editing happens on the milestone page itself; `/edit/` links and form posts land there."""
+    if request.method == "POST":
+        return milestone_detail(request, pk)
+    return redirect(get_object_or_404(Milestone, pk=pk))
+
+
+@login_required
+@require_POST
+def milestone_delete(request, pk):
+    milestone = get_object_or_404(Milestone, pk=pk)
+    milestone.delete()
+    messages.success(request, f"Deleted milestone “{milestone.title}”.")
+    return redirect("milestone_list")
+
+
 # -- dashboard ------------------------------------------------------------------------
 
 
+DASH_TABS = ("briefs", "changes", "logs")
+CHANGE_PERIOD_KEY = "lablog_filters:dashboard:changes"
+CHANGE_PERIOD_CHART = {
+    "day": ("Changes per day", "Day"),
+    "week": ("Changes per week", "Week of"),
+    "month": ("Changes per month", "Month of"),
+}
+
+
+def _remember_change_period(request):
+    """Week is the default and stays off the address. Day and month are remembered and kept on the URL."""
+    raw = request.GET.get("period", "").strip()
+    if "period" in request.GET and raw not in dash.CHANGE_PERIODS:
+        request.session.pop(CHANGE_PERIOD_KEY, None)
+        params = request.GET.copy()
+        params.pop("period")
+        return redirect(f"{request.path}?{params.urlencode()}" if params else request.path)
+    if raw in ("day", "month"):
+        request.session[CHANGE_PERIOD_KEY] = raw
+    elif raw == "week":
+        request.session.pop(CHANGE_PERIOD_KEY, None)
+    elif request.session.get(CHANGE_PERIOD_KEY) in ("day", "month"):
+        params = request.GET.copy()
+        params["period"] = request.session[CHANGE_PERIOD_KEY]
+        return redirect(f"{request.path}?{params.urlencode()}")
+    return None
+
+
 def dashboard(request):
+    if restored := _remember_change_period(request):
+        return restored
     project = get_focused_project(request)
     briefs = Brief.objects.all()
     changes = ChangeEntry.objects.all()
     if project:
         briefs, changes = briefs.filter(project=project), changes.filter(project=project)
     briefs = list(briefs)
+    log_spaces = LogSpace.objects.visible()
+    if project:
+        log_spaces = log_spaces.filter(project=project)
     timelines = dash.status_timelines(briefs)
     over_time = dash.status_over_time(timelines)
-    metrics = dash.changelog_metrics(changes)
+    period = request.GET.get("period") if request.GET.get("period") in dash.CHANGE_PERIODS else "week"
+    metrics = dash.changelog_metrics(changes, period=period)
+    tab = request.GET.get("tab", "")
+    chart_label, chart_tip = CHANGE_PERIOD_CHART[period]
     return render(
         request,
         "changelog/dashboard.html",
         {
             "project": project,
+            "dash_tab": tab if tab in DASH_TABS else "briefs",
             "briefs": dash.brief_summary(briefs),
             "funnel": dash.funnel(timelines),
             "over_time": over_time,
@@ -393,23 +599,117 @@ def dashboard(request):
                 over_time["dates"], [s for s in over_time["series"] if any(s["values"])], label="Briefs by status over time"
             ),
             "metrics": metrics,
-            "weekly_chart": bar_chart_svg(metrics["weeks"], label="Changes per week"),
+            "change_period": period,
+            "weekly_chart": bar_chart_svg(
+                metrics["points"], label=chart_label, tip=chart_tip, tick=_month_label if period == "month" else None
+            ),
+            "log_stats": (log_stats := dash.log_summary(log_spaces)),
+            "log_severity_chart": stacked_area_svg(log_stats["dates"], log_stats["chart_series"], label="Severity over time"),
         },
     )
 
 
 # -- projects & categories ------------------------------------------------------------
 
+# A project star is yellow while any of its log spaces received an entry inside this window.
+LOG_STAR_ACTIVE = timedelta(hours=24)
+PROJECT_FILTERS = ("logging", "changes", "briefs")
+PROJECT_FILTER_KEY = "projects:cards"
+
+
+def _project_log_stars(projects):
+    """empty / stale / active for projects that have visible log spaces; "" otherwise."""
+    spaces = list(LogSpace.objects.visible().filter(project__in=projects))
+    by_project = defaultdict(list)
+    for space in spaces:
+        by_project[space.project_id].append(space)
+    info = None
+    try:
+        info = logs.stream_info(space.slug for space in spaces)
+    except logs.LogError:
+        info = None
+    now = timezone.now()
+    stars = {}
+    for project in projects:
+        owned = by_project.get(project.pk)
+        if not owned:
+            stars[project.pk] = ("", "")
+            continue
+        if info is None:
+            stars[project.pk] = ("stale", "Log streams could not be read")
+            continue
+        newest = None
+        any_entries = False
+        for space in owned:
+            row = info.get(space.slug) or {}
+            if row.get("length"):
+                any_entries = True
+            moment = row.get("newest")
+            if moment and (newest is None or moment > newest):
+                newest = moment
+        if newest and now - newest <= LOG_STAR_ACTIVE:
+            stars[project.pk] = ("active", "Actively logging — an entry arrived in the last 24 hours")
+        elif any_entries:
+            stars[project.pk] = ("stale", "Logs are not recent — nothing in the last 24 hours")
+        else:
+            stars[project.pk] = ("empty", "Log spaces have no entries")
+    return stars
+
+
+def _clean_project_filters(source):
+    """Only 1 and 0 count. Anything else is dropped so a bad query cannot stick."""
+    return {key: source[key] for key in PROJECT_FILTERS if source.get(key) in ("0", "1")}
+
+
+def _project_matches(project, filters):
+    if "logging" in filters and (project.log_star == "active") != (filters["logging"] == "1"):
+        return False
+    if "changes" in filters and (project.change_total > 0) != (filters["changes"] == "1"):
+        return False
+    if "briefs" in filters and (project.brief_total > 0) != (filters["briefs"] == "1"):
+        return False
+    return True
+
 
 @login_required
 def manage_projects(request):
+    if request.method == "GET":
+        present = [key for key in PROJECT_FILTERS if key in request.GET]
+        valid = _clean_project_filters(request.GET)
+        if present and len(valid) != len(present):
+            return redirect(f"{request.path}?{urlencode(valid)}" if valid else request.path)
+        if restored := restore_or_remember(request, PROJECT_FILTER_KEY, list(PROJECT_FILTERS)):
+            return restored
+    edit_slug = request.POST.get("edit_slug", "").strip() if request.method == "POST" else ""
+    open_edit = ""
+    bound_edit = None
+    if edit_slug:
+        editing = get_object_or_404(Project, slug=edit_slug)
+        bound_edit = ProjectForm(request.POST, instance=editing, prefix=editing.slug)
+        if bound_edit.is_valid():
+            saved = bound_edit.save()
+            messages.success(request, f"Saved project {saved.name}.")
+            return redirect("manage_projects")
+        open_edit = editing.slug
     projects = Project.objects.annotate(
         change_total=Count("changes", distinct=True), brief_total=Count("briefs", distinct=True)
     ).prefetch_related("categories")
+    stars = _project_log_stars(projects)
+    if request.method == "GET":
+        filters = _clean_project_filters(request.GET)
+    else:
+        filters = _clean_project_filters(request.session.get(f"lablog_filters:{PROJECT_FILTER_KEY}") or {})
+    shown = []
+    for project in projects:
+        project.log_star, project.log_star_title = stars[project.pk]
+        if project.slug != open_edit and not _project_matches(project, filters):
+            continue
+        project.edit_form = bound_edit if project.slug == open_edit else ProjectForm(instance=project, prefix=project.slug)
+        shown.append(project)
     return render(
         request,
         "changelog/manage_projects.html",
-        {"projects": projects, "project_form": ProjectForm(), "category_form": CategoryForm()},
+        {"projects": shown, "open_edit": open_edit, "filters": filters, "filters_active": bool(filters)},
     )
 
 
@@ -431,7 +731,7 @@ def project_delete(request, slug):
     try:
         project.delete()
     except ProtectedError:
-        messages.error(request, f"{project.name} still has changes or briefs. Archive it instead, or move them first.")
+        messages.error(request, f"{project.name} still has changes, briefs, milestones or log spaces. Archive it instead, or move them first.")
     else:
         messages.success(request, f"Deleted project {project.name}.")
     return redirect("manage_projects")

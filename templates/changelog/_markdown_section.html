@@ -1,0 +1,45 @@
+{% load lablog %}
+<div class="d-flex align-items-center gap-2 mb-2">
+  <h3 class="h6 fw-bold text-white mb-0">{{ title }}</h3>
+  <button class="btn btn-sm btn-outline-light ms-auto" type="button" data-bs-toggle="modal" data-bs-target="#{{ modal_id }}"><i class="bi bi-pencil me-1"></i>Edit</button>
+  <button class="btn btn-sm btn-link text-body-secondary collapse-pin p-0 flex-shrink-0" type="button" data-bs-toggle="collapse" data-bs-target="#{{ panel_id }}" aria-expanded="{% if default_open %}true{% else %}false{% endif %}" aria-controls="{{ panel_id }}" title="Show or hide the {{ title|lower }}">
+    <i class="bi bi-chevron-up" aria-hidden="true"></i>
+  </button>
+</div>
+<div class="collapse{% if default_open %} show{% endif %}" id="{{ panel_id }}" data-open-key="{{ storage_key }}">
+  <div class="markdown-body border border-secondary-subtle rounded-3 p-3">
+    {% if field.value %}{{ field.value|markdown }}{% else %}<span class="text-body-secondary">{{ empty }}</span>{% endif %}
+  </div>
+</div>
+<script>
+  (function () {
+    var stored = null;
+    try { stored = localStorage.getItem("{{ storage_key }}"); } catch (err) { stored = null; }
+    if (stored !== "0" && stored !== "1") return;
+    var open = stored === "1";
+    var panel = document.getElementById("{{ panel_id }}");
+    var toggle = document.querySelector('[aria-controls="{{ panel_id }}"]');
+    if (panel) panel.classList.toggle("show", open);
+    if (toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  })();
+</script>
+<div class="modal fade" id="{{ modal_id }}" tabindex="-1" aria-labelledby="{{ modal_id }}-title" aria-hidden="true" data-markdown-modal="{{ field.id_for_label }}">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content bg-body-tertiary border-secondary-subtle">
+      <div class="modal-header border-secondary-subtle">
+        <h2 class="modal-title h5" id="{{ modal_id }}-title"><i class="bi bi-pencil me-1"></i> Edit {{ title|lower }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        {% include "changelog/_field.html" with field=field label_class="h6 fw-bold text-white mb-2" %}
+        <div id="{{ preview_id }}" class="markdown-body border border-secondary-subtle rounded-3 p-3 mt-2" aria-live="polite">
+          {% if field.value %}{{ field.value|markdown }}{% else %}<span class="text-body-secondary">Markdown preview</span>{% endif %}
+        </div>
+      </div>
+      <div class="modal-footer border-secondary-subtle">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" class="btn btn-info"><i class="bi bi-check-lg me-1"></i> Save</button>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}New milestone · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width: 960px;">
+  {% include "partials/page_header.html" with icon="bi-trophy" title="New milestone" subtitle="A dated, high-level achievement — notes support Markdown." %}
+  <form method="post" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+    {% csrf_token %}
+    <div class="card-body p-4">
+      {% include "changelog/_milestone_fields.html" %}
+    </div>
+    <div class="card-footer bg-transparent border-secondary-subtle d-flex justify-content-end gap-2 p-3">
+      <a class="btn btn-outline-secondary" href="{% url 'milestone_list' %}">Cancel</a>
+      <button class="btn btn-info" type="submit"><i class="bi bi-check-lg me-1"></i> Save</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

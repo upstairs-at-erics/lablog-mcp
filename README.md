@@ -1,8 +1,8 @@
 # LabLog
 
-A self-hosted changelog and work-brief tracker for a homelab or small team. Record what changed (and how to roll it back), keep a backlog of ideas and jobs, and let assistants log along with you over a REST API or MCP.
+A self-hosted changelog for a homelab or small team. Work is grouped into projects. Each project has a changelog, a backlog of briefs, rare milestones, and optional machine-log spaces. Assistants can log along with you over a REST API or MCP.
 
-LabLog stores everything in a single SQLite database. There is no extra data store to run.
+The changelog, briefs, milestones, and log-space names live in one SQLite database. Machine-log lines are optional and live in Redis; leave `REDIS_URL` unset and that feature stays off.
 
 ## Screenshots
 
@@ -20,13 +20,15 @@ LabLog stores everything in a single SQLite database. There is no extra data sto
 
 ## Features
 
-- **Changelog** — dated entries with project, category, host, guest, service, source, and a rollback path. Markdown is supported in descriptions.
-- **Briefs** — ideas, queued work, in-progress jobs, and rejected proposals, with timestamped notes and a one-step “mark done and log a change”.
+- **Projects** — a fresh install starts with a Homelab project and its standard categories. Add as many projects as you need. The navbar focus limits the changelog, briefs, milestones, and log spaces to one project. Categories belong to a project and are not shared.
+- **Changelog** — dated entries with project, category, host, guest, service, source, and a rollback path. Markdown is supported in descriptions. A change ref looks like `C-145`.
+- **Briefs** — ideas, queued work, in-progress jobs, and rejected proposals, with timestamped notes and a one-step “mark done and log a change”. A brief ref looks like `B-12`.
+- **Milestones** — a dated headline for a rare achievement on a project, with optional notes. Use them sparingly. A milestone ref looks like `M-12`.
+- **Machine logs** — a log space is one Redis stream for a project. Each space gets a short slug. Scripts post to `POST /hooks/logs/<slug>/` with that slug as the only key (there is no bearer token on the webhook). The viewer is `/logs/<slug>/`, and `/logs/<slug>/edit/` shows a posting example for that space. Retention and trimming are under **System → Log Rotation**. Leave `REDIS_URL` empty and machine logs stay off.
 - **Lookups** — hosts, guests (VMs/LXCs/containers), and services so names stay consistent.
-- **Projects** — start with a Homelab project and its standard categories; add as many projects as you need.
 - **REST API** — `/api/v1/` with bearer tokens (read, write, or both).
 - **MCP** — `/mcp` exposes the same workflow as JSON-RPC tools, so Cursor, Claude, or any MCP client can list, create, and update entries.
-- **System page** — database size, token management, and API/MCP status.
+- **System page** — database size, token management, Redis, and API/MCP status.
 
 ## Quick start
 
@@ -78,11 +80,13 @@ python manage.py runserver 127.0.0.1:8005
 | `DJANGO_DEBUG` | `false` | Set `true` only while developing |
 | `DJANGO_ALLOWED_HOSTS` | `*` | Comma-separated hostnames |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | empty | Full origins, e.g. `http://localhost:8005` |
-| `LABLOG_DEFAULT_AUTHOR` | `operator` | Author stored on a brief note when none is supplied |
 | `DJANGO_SECURE_COOKIES` | `false` | Set `true` when serving over HTTPS |
 | `LABLOG_BIND_ADDR` / `LABLOG_PORT` | `127.0.0.1` / `8005` | Published address for Docker Compose |
 | `LABLOG_DATA_DIR` | `./data` | Directory for `db.sqlite3` |
 | `SQLITE_PATH` | `$LABLOG_DATA_DIR/db.sqlite3` | Override the database path |
+| `REDIS_URL` | unset | Redis for machine logs. Leave unset to keep log spaces off. Example: `redis://127.0.0.1:6379/0` |
+| `LABLOG_LOG_MAXLEN` | `50000` | Approximate cap on entries kept in each log space |
+| `LABLOG_LOG_TRIM_INTERVAL` | `60` | Seconds between automatic trims of one log space |
 
 ## REST API
 
@@ -90,11 +94,13 @@ Create a token in **System → API & MCP** (or `python manage.py create_api_toke
 
 Useful routes under `/api/v1/`:
 
-- `GET/POST /projects/`, `/categories/`, `/changes/`, `/briefs/`
-- `GET/PATCH /changes/<id>/`, `/briefs/<slug>/`
+- `GET/POST /projects/`, `/categories/`, `/changes/`, `/briefs/`, `/milestones/`, `/log-spaces/`
+- `GET/PATCH /changes/<id>/`, `/briefs/<slug>/`, `/milestones/<ref>/`
 - `POST /briefs/<slug>/notes/` and `/briefs/<slug>/complete/`
 - `GET/POST /hosts/`, `/guests/`, `/services/`
 - `GET /system/status/`
+
+Machine-log ingest is not a token route. Post JSON to `POST /hooks/logs/<slug>/` (or `/hooks/logs/<slug>/batch/` for several lines). The slug is the only key.
 
 The browsable API is available in the browser once you are signed in.
 
@@ -165,7 +171,7 @@ Then, in Cursor / Claude Desktop:
 }
 ```
 
-Do not commit real tokens. Tools include `list_projects`, `list_categories`, `list_changes`, `log_change`, `list_briefs`, `create_brief`, `update_brief_status`, `add_brief_note`, and the host/guest/service lookup tools.
+Do not commit real tokens. Tools include `list_projects`, `list_categories`, `list_changes`, `log_change`, `list_briefs`, `create_brief`, `update_brief_status`, `add_brief_note`, `list_milestones`, `create_milestone`, `list_log_spaces`, `read_logs`, `post_log`, and the host/guest/service lookup tools.
 
 ## Development
 
@@ -196,10 +202,12 @@ Wire up my self-hosted LabLog instance at http://<your-host>:8005 for all my bot
 
 Paste or save these as a shared skill / standing instruction for any bot that writes to LabLog:
 
-- **Single source of truth:** Every bot logs its own changes and briefs directly through the `lablog` MCP tools, setting `source` to its own name.
-- **Check before planning:** Read `list_briefs` (including `status="rejected"`) and `list_changes` before proposing work so rejected ideas are not re-suggested.
+- **Single source of truth:** Every bot logs its own changes, briefs, and milestones directly through the `lablog` MCP tools, setting `source` to its own name.
+- **Check before planning:** Read `list_briefs` (including `status="rejected"`), `list_changes`, and `list_milestones` before proposing work so rejected ideas are not re-suggested.
 - **Use exact lookups:** Always check `list_projects`, `list_categories(project=...)`, `list_hosts`, `list_guests`, and `list_services` before writing — never invent host/guest/service aliases or cross-project categories.
 - **Required fields on `log_change`:** `project`, project-matched `category`, one-line `title`, concise `description`, lookup-matched `host`/`guest`/`service`, `source`, `brief_id` when tied to a brief, and `rollback_path` when relevant.
 - **Required fields on briefs:** `project`, `title`, `description`, one-line `rationale`, `status`, and lookup-matched targets. Never delete rejected briefs — set `status="rejected"` with `rejection_reason`.
-- **No secrets:** Never write passwords, API keys, tokens, or private credentials into any LabLog field.
+- **Milestones:** Call `create_milestone` only for a rare achievement, with `project` and a one-line `title`. Pass the `M-` ref back to `update_milestone`.
+- **Machine logs:** When you build a new application, suggest a LabLog log space for it. `list_log_spaces` shows the slug. `read_logs` and `post_log` take that slug. `/logs/<slug>/edit/` shows the code that posts to the space. Do not invent a slug.
+- **No secrets:** Never write passwords, API keys, tokens, or private credentials into any LabLog field, including machine logs.
 - **Keep lookups clean:** Only call `upsert_host`, `upsert_guest`, or `upsert_service` when a real host, VM/LXC, or service is newly deployed or retired.

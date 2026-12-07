@@ -1,0 +1,194 @@
+<script>
+  (function () {
+    function load(pane) {
+      if (!pane || pane.dataset.loaded) return;
+      pane.dataset.loaded = "1";
+      fetch(pane.dataset.url).then((response) => response.text()).then((body) => {
+        if (pane.dataset.promptPane === "rendered") pane.innerHTML = body;
+        else pane.textContent = body;
+      });
+    }
+    function init() {
+    document.querySelectorAll("[data-prompt-card]").forEach((card) => {
+      if (card.dataset.promptBound) return;
+      card.dataset.promptBound = "1";
+      const panel = card.querySelector("[data-open-key]");
+      if (panel) {
+        let open = null;
+        try { open = localStorage.getItem(panel.dataset.openKey); } catch (error) {}
+        const toggle = card.querySelector('[aria-controls="' + panel.id + '"]');
+        if (open === "1") {
+          panel.classList.add("show");
+          if (toggle) toggle.setAttribute("aria-expanded", "true");
+        } else if (open === "0") {
+          panel.classList.remove("show");
+          if (toggle) toggle.setAttribute("aria-expanded", "false");
+        }
+      }
+      const viewKey = "lablog_prompt_view_" + card.dataset.promptKey;
+      let mode = "raw";
+      try {
+        const stored = localStorage.getItem(viewKey);
+        if (stored === "raw" || stored === "rendered") mode = stored;
+      } catch (error) {}
+      function show(next) {
+        card.querySelectorAll("[data-prompt-mode]").forEach((input) => { input.checked = input.value === next; });
+        card.querySelectorAll("[data-prompt-pane]").forEach((pane) => {
+          const on = pane.dataset.promptPane === next;
+          pane.hidden = !on;
+          if (on && panel.classList.contains("show")) load(pane);
+        });
+      }
+      show(mode);
+      card.querySelectorAll("[data-prompt-mode]").forEach((input) => {
+        input.addEventListener("change", () => {
+          if (!input.checked) return;
+          mode = input.value;
+          try { localStorage.setItem(viewKey, mode); } catch (error) {}
+          show(mode);
+        });
+      });
+      const remember = (open) => {
+        try { localStorage.setItem(panel.dataset.openKey, open ? "1" : "0"); } catch (error) {}
+        if (open) show(mode);
+      };
+      panel.addEventListener("shown.bs.collapse", () => remember(true));
+      panel.addEventListener("hidden.bs.collapse", () => remember(false));
+    });
+    document.querySelectorAll("[data-prompt-edit]").forEach((form) => {
+      if (form.dataset.editBound) return;
+      form.dataset.editBound = "1";
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const error = form.querySelector("[data-prompt-edit-error]");
+        if (error) error.textContent = "";
+        const body = new FormData(form);
+        fetch(form.action, {
+          method: "POST",
+          body,
+          headers: { "X-Prompt-Modal": "1", "X-CSRFToken": body.get("csrfmiddlewaretoken") },
+        })
+          .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+          .then(({ ok, data }) => {
+            if (ok && data.ok) {
+              if (form.dataset.promptStay === "1") location.reload();
+              else location.assign(data.url);
+              return;
+            }
+            if (error) error.textContent = (data && data.error) || "Could not save.";
+          })
+          .catch(() => { if (error) error.textContent = "Could not save."; });
+      });
+    });
+    const statusClass = {
+      draft: "text-bg-secondary",
+      sent: "text-bg-info",
+      applied: "text-bg-success",
+      superseded: "text-bg-dark border",
+    };
+    function csrfToken() {
+      const input = document.querySelector("[name=csrfmiddlewaretoken]");
+      if (input) return input.value;
+      const match = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
+      return match ? decodeURIComponent(match[1]) : "";
+    }
+    function appliedLabel(data) {
+      if (!data.applied_version) return "";
+      let when = "";
+      if (data.applied_at) {
+        const date = new Date(data.applied_at);
+        when = ", " + date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+      }
+      return "Applied v" + data.applied_version + when;
+    }
+    function paintStatus(ref, data) {
+      document.querySelectorAll('[data-prompt-status-badge="' + ref + '"]').forEach((holder) => {
+        let badge = holder.querySelector(".badge");
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "badge";
+          holder.append(badge);
+        }
+        badge.className = "badge " + (statusClass[data.status] || "text-bg-secondary");
+        badge.textContent = data.status_label;
+        if (!data.applied_version || holder.parentElement.querySelector('[data-prompt-applied="' + ref + '"]')) return;
+        const link = document.createElement("a");
+        link.className = "badge text-bg-success";
+        link.dataset.promptApplied = ref;
+        const brief = holder.dataset.briefRef;
+        link.href = brief ? "/prompts/?applied=true&brief=" + encodeURIComponent(brief) : "/prompts/?applied=true";
+        link.textContent = appliedLabel(data);
+        holder.insertAdjacentElement("afterend", link);
+      });
+      document.querySelectorAll('[data-prompt-applied="' + ref + '"]').forEach((badge) => {
+        if (!data.applied_version) {
+          badge.hidden = true;
+          return;
+        }
+        badge.hidden = false;
+        badge.textContent = appliedLabel(data);
+      });
+    }
+    document.querySelectorAll("[data-prompt-status]").forEach((select) => {
+      if (select.dataset.statusBound) return;
+      select.dataset.statusBound = "1";
+      let previous = select.value;
+      const wrap = select.closest("[data-prompt-status-wrap]");
+      const spin = wrap.querySelector(".prompt-status-spin");
+      const saved = wrap.querySelector(".prompt-status-saved");
+      const error = wrap.querySelector(".prompt-status-error");
+      let fadeTimer;
+      select.addEventListener("change", () => {
+        const next = select.value;
+        select.disabled = true;
+        spin.hidden = false;
+        saved.hidden = true;
+        saved.classList.remove("is-fading");
+        error.textContent = "";
+        const body = new FormData();
+        body.set("status", next);
+        fetch(select.dataset.statusUrl, {
+          method: "POST",
+          body,
+          headers: { Accept: "application/json", "X-Requested-With": "fetch", "X-CSRFToken": csrfToken() },
+        })
+          .then((response) => response.json().then((data) => ({ ok: response.ok, data })))
+          .then(({ ok, data }) => {
+            if (!ok || !data.ok) throw new Error((data && data.error) || "Could not save.");
+            previous = data.status;
+            select.value = data.status;
+            select.classList.remove("prompt-status-draft", "prompt-status-sent", "prompt-status-applied", "prompt-status-superseded");
+            select.classList.add("prompt-status-" + data.status);
+            paintStatus(select.dataset.promptRef, data);
+            saved.hidden = false;
+            clearTimeout(fadeTimer);
+            fadeTimer = setTimeout(() => {
+              saved.classList.add("is-fading");
+              setTimeout(() => { saved.hidden = true; saved.classList.remove("is-fading"); }, 400);
+            }, 2000);
+          })
+          .catch((err) => {
+            select.value = previous;
+            error.textContent = err.message || "Could not save.";
+          })
+          .finally(() => {
+            select.disabled = false;
+            spin.hidden = true;
+          });
+      });
+    });
+    document.querySelectorAll("[data-prompt-edit-modal]").forEach((modal) => {
+      if (modal.dataset.modalBound) return;
+      modal.dataset.modalBound = "1";
+      modal.addEventListener("hidden.bs.modal", () => {
+        const box = modal.querySelector("textarea");
+        if (box) box.value = box.defaultValue;
+        const error = modal.querySelector("[data-prompt-edit-error]");
+        if (error) error.textContent = "";
+      });
+    });
+    }
+    init();
+    document.addEventListener("lablog:live-updated", init);
+  })();
+</script>

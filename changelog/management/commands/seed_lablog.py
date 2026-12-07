@@ -5,7 +5,7 @@ from changelog.services.seed import seed, seed_hosts, seed_services
 
 
 class Command(BaseCommand):
-    help = "Create the starter Homelab project and categories (existing rows are left alone)."
+    help = "Create the starter projects, Homelab categories, hosts and services (existing rows are left alone)."
 
     def handle(self, *args, **options):
         projects, categories = seed(Project, Category)

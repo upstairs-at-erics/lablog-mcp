@@ -4,8 +4,8 @@ data
 staticfiles
 .env
 .git
-deploy-backup*
-*.sqlite3
-*.db
 **/__pycache__
 .pytest_cache
+.cursor
+.claude
+deploy-backup*

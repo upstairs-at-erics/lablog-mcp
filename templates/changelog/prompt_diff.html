@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}Diff {{ prompt.ref }} · Prompts · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width: 1100px;">
+  <a href="{% url 'prompt_detail' prompt.ref %}" class="small text-body-secondary text-decoration-none"><i class="bi bi-arrow-left me-1"></i>{{ prompt.ref }}</a>
+  <h1 class="h3 fw-bold text-white mt-2">Diff {{ prompt.ref }}</h1>
+  {% if empty %}
+    <p class="text-body-secondary">This prompt has only one version, so there is nothing to compare.</p>
+  {% else %}
+    <p class="small text-body-secondary">v{{ left.number }} → v{{ right.number }}{% if not large %} · {{ stats.added }} added · {{ stats.removed }} removed{% endif %}</p>
+    {% if large %}
+      <div class="alert alert-secondary">
+        This diff is too large to show here (a side is over 6000 lines).
+        <a href="{% url 'prompt_diff' prompt.ref %}?from={{ left.number }}&amp;to={{ right.number }}&amp;format=text">Open the plain-text diff</a>.
+      </div>
+    {% else %}
+      <pre class="prompt-text">{% for row in rows %}<div class="diff-{{ row.kind }}">{{ row.text }}</div>{% endfor %}</pre>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

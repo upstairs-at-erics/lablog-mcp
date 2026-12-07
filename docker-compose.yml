@@ -7,6 +7,8 @@ services:
     env_file: .env
     environment:
       LABLOG_DATA_DIR: /app/data
+      # Optional. Leave REDIS_URL unset in .env and machine logs stay off.
+      # REDIS_URL: redis://redis:6379/0
     ports:
       - "${LABLOG_BIND_ADDR:-127.0.0.1}:${LABLOG_PORT:-8005}:8005"
     volumes:

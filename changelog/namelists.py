@@ -1,7 +1,7 @@
 """
-Hosts and guests are stored as canonical name lists in one text column: `node-1, node-2`. Names never contain
+Hosts and guests are stored as canonical name lists in one text column: `pve1, pve2`. Names never contain
 commas (the lookup tables refuse them), so splitting is unambiguous and `names_q` can match one name
-exactly without `node-1` also matching `node-10`.
+exactly without `pve1` also matching `pve10`.
 """
 
 from django.db.models import Q

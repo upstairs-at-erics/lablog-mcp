@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}Prompts · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  {% include "partials/page_header.html" with icon="bi-file-earmark-code" title="Prompts" subtitle="Versioned instructions attached to a brief." margin="mb-3" %}
+  {% live_marker "prompts" %}
+  <form method="get" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+    <div class="card-body p-3">
+      <div class="row g-2 align-items-end">
+        <div class="col-12 col-lg-4">
+          <label class="form-label small text-body-secondary mb-1" for="p-q">Search</label>
+          <input type="search" id="p-q" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="I-1, title, target…">
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <label class="form-label small text-body-secondary mb-1" for="p-status">Status</label>
+          <select id="p-status" name="status" class="form-select form-select-sm">
+            <option value="">Any</option>
+            {% for key, label in statuses %}
+              <option value="{{ key }}"{% if filters.status == key %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <label class="form-label small text-body-secondary mb-1" for="p-applied">Applied</label>
+          <select id="p-applied" name="applied" class="form-select form-select-sm">
+            <option value="">Any</option>
+            <option value="true"{% if filters.applied == "true" %} selected{% endif %}>Has an applied version</option>
+            <option value="false"{% if filters.applied == "false" %} selected{% endif %}>None applied</option>
+          </select>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <label class="form-label small text-body-secondary mb-1" for="p-brief">Brief</label>
+          <input id="p-brief" name="brief" value="{{ filters.brief }}" class="form-control form-control-sm" placeholder="B-12 or slug">
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+          <label class="form-label small text-body-secondary mb-1" for="p-target">Target</label>
+          <input id="p-target" name="target" value="{{ filters.target }}" class="form-control form-control-sm">
+        </div>
+      </div>
+      <div class="d-flex justify-content-end gap-2 mt-3">
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'prompt_list' %}?reset=1">Reset</a>
+        <button class="btn btn-sm btn-info" type="submit">Filter</button>
+      </div>
+    </div>
+  </form>
+  <div id="prompt-list" class="list-group" data-live-part>
+    {% for prompt in page %}
+      <a class="list-group-item list-group-item-action bg-body-tertiary border-secondary-subtle" href="{% url 'prompt_detail' prompt.ref %}">
+        <span class="font-monospace text-danger me-2">{{ prompt.ref }}</span>
+        <span class="text-white">{{ prompt.title }}</span>
+        <span class="ms-2">{% prompt_status_badge prompt.status %}</span>
+        {% if prompt.applied_version %}<span class="badge text-bg-success ms-1">Applied v{{ prompt.applied_version }}</span>{% endif %}
+        <span class="small text-body-secondary ms-2">{{ prompt.brief.ref }}</span>
+      </a>
+    {% empty %}
+      <div class="text-body-secondary">No prompts match.</div>
+    {% endfor %}
+  </div>
+  {% if page.paginator.num_pages > 1 %}
+    <nav class="mt-3 d-flex gap-2">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if page_query %}&amp;{{ page_query }}{% endif %}">Previous</a>{% endif %}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if page_query %}&amp;{{ page_query }}{% endif %}">Next</a>{% endif %}
+    </nav>
+  {% endif %}
+</div>
+{% endblock %}

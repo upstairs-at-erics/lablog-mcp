@@ -7,6 +7,7 @@ from changelog.services.seed import HOMELAB_CATEGORIES, STARTER_PROJECTS
 
 
 def test_seed_creates_starter_projects_in_order(db):
+    Project.objects.exclude(slug="homelab").delete()
     assert list(Project.objects.values_list("name", "slug", "color")) == STARTER_PROJECTS
 
 
@@ -17,9 +18,10 @@ def test_seed_creates_homelab_categories(homelab):
 def test_seed_command_is_idempotent(db):
     from django.core.management import call_command
 
+    Project.objects.exclude(slug="homelab").delete()
     call_command("seed_lablog")
     call_command("seed_lablog")
-    assert Project.objects.count() == 1
+    assert list(Project.objects.values_list("slug")) == [("homelab",)]
     assert Category.objects.count() == len(HOMELAB_CATEGORIES)
 
 
@@ -37,8 +39,8 @@ def test_project_slug_generated(db):
     assert project.slug == "new-thing"
 
 
-def test_category_name_unique_per_project_not_globally(homelab, demo_app):
-    Category.objects.create(project=demo_app, name="Networking")
+def test_category_name_unique_per_project_not_globally(homelab, shakedown):
+    Category.objects.create(project=shakedown, name="Networking")
     with pytest.raises(IntegrityError), transaction.atomic():
         Category.objects.create(project=homelab, name="Networking", slug="networking-x")
 
@@ -48,8 +50,8 @@ def test_category_slug_unique_per_project(homelab):
         Category.objects.create(project=homelab, name="Other", slug="networking")
 
 
-def test_change_category_must_belong_to_project(demo_app, networking):
-    entry = ChangeEntry(project=demo_app, category=networking, title="Wrong")
+def test_change_category_must_belong_to_project(shakedown, networking):
+    entry = ChangeEntry(project=shakedown, category=networking, title="Wrong")
     with pytest.raises(ValidationError):
         entry.full_clean()
     with pytest.raises(ValidationError):

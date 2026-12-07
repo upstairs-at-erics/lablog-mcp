@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}{{ version.ref }} · Prompts · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width: 1100px;">
+  <a href="{% url 'prompt_detail' prompt.ref %}" class="small text-body-secondary text-decoration-none"><i class="bi bi-arrow-left me-1"></i>{{ prompt.ref }} {{ prompt.title }}</a>
+  {% live_marker "prompts,changes" %}
+  <div id="version-status" class="d-flex flex-wrap align-items-center gap-2 mt-2 mb-3" data-live-part>
+    {% ref_badge version %}
+    {% prompt_status_badge version.status %}
+    <h1 class="h3 fw-bold text-white mb-0">{{ prompt.title }}</h1>
+  </div>
+  <p class="small text-body-secondary">{{ version.author }} · {{ version.created_at|date:"j M Y H:i" }}{% if version.change_summary %} · {{ version.change_summary }}{% endif %}</p>
+
+  {% url 'prompt_version_raw' prompt.ref version.number as raw_url %}
+  {% url 'prompt_version_rendered' prompt.ref version.number as rendered_url %}
+  <div id="version-text" class="mb-4" data-live-part>
+    {% include "changelog/_prompt_text.html" with box_id=prompt.ref box_suffix=version.number text=version.text raw_url=raw_url rendered_url=rendered_url download=1 %}
+  </div>
+
+  {% if version.applied_at %}
+    <p class="small">Applied by {{ version.applied_by|default:"operator" }} at {{ version.applied_at|date:"j M Y H:i" }}.</p>
+  {% endif %}
+  {% if version.result_summary %}
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 mb-4">
+      <div class="card-header bg-transparent border-secondary-subtle">Result</div>
+      <div class="card-body markdown-body">{{ version.result_summary|markdown }}</div>
+    </div>
+  {% endif %}
+
+  {% if form %}
+  <form method="post" action="{% url 'prompt_version_status' prompt.ref version.number %}" class="card bg-body-tertiary border-secondary-subtle rounded-4 mb-4">
+    <div class="card-header bg-transparent border-secondary-subtle">Status</div>
+    <div class="card-body">
+      {% csrf_token %}
+      {% include "changelog/_field.html" with field=form.status %}
+      {% include "changelog/_field.html" with field=form.result_summary %}
+      {% include "changelog/_field.html" with field=form.applied_by %}
+      {% include "changelog/_field.html" with field=form.changes %}
+      <button class="btn btn-info" type="submit">Update status</button>
+    </div>
+  </form>
+  {% endif %}
+
+  <div id="version-changes" class="card bg-body-tertiary border-secondary-subtle rounded-4 mb-4" data-live-part>
+    <div class="card-header bg-transparent border-secondary-subtle d-flex justify-content-between">
+      <span>Changes made from this version{% include "changelog/_live_mark.html" %}</span>
+      {% if user.is_authenticated %}
+        <a href="{% url 'change_create' %}?brief={{ prompt.brief.slug }}&amp;prompt_version={{ prompt.ref }}v{{ version.number }}">Log change from this version</a>
+      {% endif %}
+    </div>
+    <div class="list-group list-group-flush">
+      {% for entry in changes %}
+        <a class="list-group-item list-group-item-action bg-transparent border-secondary-subtle" data-entry="{{ entry.ref }}" href="{% url 'change_detail' entry.pk %}">
+          {% ref_badge entry %}
+          <span class="text-white ms-1">{{ entry.title }}</span>
+          <span class="small text-body-secondary ms-2">{{ entry.entry_date|date:"j M Y" }}</span>
+        </a>
+      {% empty %}
+        <div class="small text-body-secondary px-3 py-2">No changes linked yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% if previous %}
+    <p><a href="{% url 'prompt_diff' prompt.ref %}?from={{ previous.number }}&amp;to={{ version.number }}">Diff against v{{ previous.number }}</a></p>
+  {% endif %}
+</div>
+{% endblock %}
+{% block extra_scripts %}{% include "changelog/_prompt_text_script.html" %}{% endblock %}

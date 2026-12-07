@@ -24,7 +24,24 @@
       }
       body { background-color: #000 !important; }
       .focus-pill { white-space: nowrap; }
-      .focus-pill-name { max-width: 170px; }
+      .focus-pill-name { max-width: 16rem; }
+      /* Long project lists scroll; the menu stays wide enough for the name, the id and the star. */
+      .focus-menu {
+        max-height: min(70vh, 24rem);
+        overflow-y: auto;
+        min-width: min(20rem, calc(100vw - 1.5rem));
+        width: max-content;
+        max-width: calc(100vw - 1rem);
+      }
+      .focus-menu .dropdown-item { white-space: nowrap; }
+      /* Collapsed navbar: the button sits on the left, so a right-aligned menu runs off the screen. */
+      @media (max-width: 991.98px) {
+        #project-focus .focus-menu {
+          left: 0 !important;
+          right: auto !important;
+          transform: none !important;
+        }
+      }
       .pill-select .btn { --bs-btn-padding-y: .15rem; --bs-btn-padding-x: .6rem; --bs-btn-font-size: .8rem; }
       .pill-select .btn-check:checked + .btn { background-color: var(--bs-info); border-color: var(--bs-info); color: #000; }
       /* iPad landscape (about 1024–1376px): keep the bar on one line. */
@@ -38,7 +55,7 @@
         .navbar .nav-link { padding-left: .28rem; padding-right: .28rem; font-size: .8125rem; white-space: nowrap; }
         .navbar .navbar-nav { margin-left: .25rem !important; }
         .focus-pill { padding-left: .6rem !important; padding-right: .6rem !important; font-size: .8125rem; }
-        .focus-pill-name { max-width: 110px; }
+        .focus-pill-name { max-width: min(16rem, 34vw); }
       }
       .markdown-body > :last-child { margin-bottom: 0; }
       .markdown-body pre { background: #141414; border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: .75rem; }
@@ -59,7 +76,103 @@
       /* List rows that arrived or changed since the page loaded (live refresh). */
       @keyframes live-new { from { box-shadow: inset 0 0 0 100vmax rgba(var(--bs-info-rgb), .22); } to { box-shadow: inset 0 0 0 100vmax transparent; } }
       .live-new { animation: live-new 6s ease-out; border-left: 3px solid var(--bs-info) !important; }
+      .live-mark { font-size: .7rem; color: var(--bs-success); margin-left: .25rem; vertical-align: .05em; }
+      /* Logger */
+      .sev-critical { background-color: #9f1239; color: #fff; font-weight: 800; box-shadow: 0 0 0 1px #fb7185; }
+      .sev-count { min-width: 1.35rem; font-variant-numeric: tabular-nums; }
+      .sev-count-debug { background-color: var(--bs-secondary); color: #fff; }
+      .sev-count-info { background-color: var(--bs-primary); color: #fff; }
+      .sev-count-success { background-color: var(--bs-success); color: #000; }
+      .sev-count-warning { background-color: var(--bs-warning); color: #000; }
+      .sev-count-error { background-color: var(--bs-danger); color: #fff; }
+      .sev-count-critical { background-color: #9f1239; color: #fff; box-shadow: 0 0 0 1px #fb7185; }
+      /* Sort marks stay on the header line; a wrapped icon makes the column look uneven. */
+      .collapse-pin .bi { transition: transform .15s ease; }
+      .collapse-pin[aria-expanded="false"] .bi { transform: rotate(180deg); }
+      .prompt-status { width: auto; max-width: 11rem; }
+      .prompt-status-draft { border-color: var(--bs-secondary); }
+      .prompt-status-sent { border-color: var(--bs-info); color: var(--bs-info); }
+      .prompt-status-applied { border-color: var(--bs-success); color: var(--bs-success); }
+      .prompt-status-superseded { border-color: var(--bs-secondary); color: var(--bs-secondary-color); }
+      .prompt-status-saved { transition: opacity .4s ease; }
+      .prompt-status-saved.is-fading { opacity: 0; }
+      .prompt-text { font-family: var(--bs-font-monospace); max-height: 24rem; overflow: auto; white-space: pre-wrap; background: #141414; border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: .75rem; }
+      .prompt-offscreen { position: absolute; left: -10000px; top: 0; width: 40rem; height: 8rem; }
+      .diff-add { background: rgba(var(--bs-success-rgb), .18); }
+      .diff-del { background: rgba(var(--bs-danger-rgb), .18); }
+      .diff-hunk { color: var(--bs-info); }
+      a.sort-head { white-space: nowrap; }
+      a.sort-head svg, a.sort-head i { display: inline-block; vertical-align: -0.15em; margin-left: .15rem; }
+      button.icon-bare, a.icon-bare { line-height: 1; vertical-align: middle; text-decoration: none; }
+      button.icon-bare:hover, a.icon-bare:hover { opacity: .72; }
+      button.icon-bare:disabled, button.icon-bare:disabled:hover { opacity: .35; cursor: not-allowed; }
+      .log-row td { padding-top: .3rem; padding-bottom: .3rem; }
+      .log-row.sev-row-success td.log-time { box-shadow: inset 3px 0 0 var(--bs-success); }
+      .log-row.sev-row-error td.log-time { box-shadow: inset 3px 0 0 var(--bs-danger); }
+      .log-row.sev-row-critical td.log-time { box-shadow: inset 4px 0 0 #fb7185; }
+      .log-row.sev-row-warning td.log-time { box-shadow: inset 3px 0 0 var(--bs-warning); }
+      .log-table { table-layout: fixed; width: 100%; }
+      .log-table th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .log-table .col-drop { width: 1.6rem; }
+      .log-drop-button { font-size: .8rem; }
+      .log-drop-button:hover, .log-drop-button:focus-visible { color: var(--bs-danger) !important; }
+      .log-table .col-time { width: 9.5rem; }
+      .log-table .col-sev { width: 6.25rem; }
+      .log-table .col-tag { width: 5.75rem; }
+      .log-table th.col-tag { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15; }
+      .log-time { font-size: .75rem; white-space: nowrap; }
+      .log-tag { font-size: .75rem; white-space: normal; overflow-wrap: anywhere; color: var(--bs-secondary-color); }
+      .log-tag.text-info { color: var(--bs-info) !important; }
+      @media (max-width: 991.98px) {
+        .log-table .col-time { width: 5.5rem; }
+        .log-table .col-sev { width: 5.25rem; }
+        .log-table .col-tag { width: 4rem; }
+        .log-time { white-space: normal; }
+      }
+      .log-msg { overflow-wrap: anywhere; font-size: .85rem; }
+      .log-msg .log-text { white-space: pre-wrap; }
+      .log-msg a { color: var(--bs-info); text-decoration: underline; text-underline-offset: .15em; }
+      .log-json > summary { display: block; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .log-json > summary::-webkit-details-marker { display: none; }
+      .log-json > summary::before { content: "▸"; display: inline-block; width: 1em; color: var(--bs-info); }
+      .log-json[open] > summary::before { content: "▾"; }
+      .log-json-body { position: relative; margin-top: .3rem; }
+      .log-json-copy { position: absolute; top: .3rem; right: .3rem; --bs-btn-padding-y: .05rem; --bs-btn-padding-x: .35rem; }
+      .log-json-pretty { white-space: pre; overflow: auto; max-height: 32rem; background: #0d0d0d; border: 1px solid var(--bs-border-color); border-radius: .4rem; padding: .5rem 2.5rem .5rem .6rem; font-size: .78rem; font-weight: normal; color: var(--bs-body-color); }
+      mark.log-hl { background-color: #fff3a3; color: #1a1a1a; padding: 0 .05em; border-radius: .2em; }
+      .log-tag.log-hl-hit { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+      .perf-line { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+      .perf-line-avg { stroke: var(--bs-info); stroke-width: 2; }
+      .perf-line-p95 { stroke: #E69F00; stroke-width: 1.5; }
+      .perf-bar { fill: currentColor; fill-opacity: .22; }
+      .perf-bar-error { fill: var(--bs-danger); fill-opacity: .7; }
+      .perf-key { display: inline-block; width: .9rem; height: .2rem; vertical-align: middle; border-radius: .1rem; }
+      .perf-key-avg { background: var(--bs-info); } .perf-key-p95 { background: #E69F00; }
+      .perf-key-req { background: rgba(var(--bs-secondary-rgb), .45); height: .55rem; } .perf-key-err { background: var(--bs-danger); height: .55rem; }
+      .json-key { color: #7dd3fc; } .json-str { color: #86efac; } .json-num { color: #fbbf24; } .json-lit { color: #c4b5fd; }
+      .sev-chip { --sev: var(--bs-secondary-rgb); --bs-btn-padding-y: .1rem; --bs-btn-padding-x: .5rem; --bs-btn-font-size: .72rem;
+                  --bs-btn-border-radius: .35rem;
+                  font-family: var(--bs-font-monospace); text-transform: uppercase; color: rgb(var(--sev)); border-color: rgba(var(--sev), .55); }
+      .sev-chip:hover { color: rgb(var(--sev)); background-color: rgba(var(--sev), .15); border-color: rgb(var(--sev)); }
+      .btn-check:checked + .btn.sev-chip { color: #000; background-color: rgb(var(--sev)); border-color: rgb(var(--sev)); }
+      .sev-chip-all { --sev: var(--bs-light-rgb); }
+      .sev-chip-info { --sev: var(--bs-primary-rgb); }
+      .sev-chip-success { --sev: var(--bs-success-rgb); }
+      .sev-chip-warning { --sev: var(--bs-warning-rgb); }
+      .sev-chip-error { --sev: var(--bs-danger-rgb); }
+      .sev-chip-critical { --sev: 251, 113, 133; }
+      .btn-check:checked + .btn.sev-chip-critical { color: #fff; background-color: #9f1239; }
+      .day-chip { --bs-btn-padding-y: .1rem; --bs-btn-padding-x: .5rem; --bs-btn-font-size: .72rem;
+                  --bs-btn-border-radius: .35rem;
+                  font-family: var(--bs-font-monospace); text-transform: uppercase;
+                  color: rgb(var(--bs-light-rgb)); border-color: rgba(var(--bs-light-rgb), .55); }
+      .day-chip:hover { color: rgb(var(--bs-light-rgb)); background-color: rgba(var(--bs-light-rgb), .15); border-color: rgb(var(--bs-light-rgb)); }
+      .btn-check:checked + .btn.day-chip { color: #000; background-color: rgb(var(--bs-info-rgb)); border-color: rgb(var(--bs-info-rgb)); }
+      pre.snippet { background: #141414; border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: .75rem; font-size: .78rem; max-height: 24rem; }
       .chart-tip { position: fixed; z-index: 1080; pointer-events: none; white-space: pre-line; font-size: .8rem; }
+      .legend-item { cursor: pointer; }
+      .legend-item.is-off { opacity: .35; }
+      .series.is-off { display: none; }
     </style>
     {% block extra_head %}{% endblock %}
   </head>
@@ -104,7 +217,7 @@
       document.querySelectorAll("[data-copy-target]").forEach((button) => {
         button.addEventListener("click", async () => {
           const source = document.querySelector(button.dataset.copyTarget);
-          const text = source.value !== undefined ? source.value : source.textContent;
+          const text = source.value !== undefined ? source.value : (button.hasAttribute("data-copy-plain") ? source.innerText : source.textContent);
           try { await navigator.clipboard.writeText(text.trim()); }
           catch (err) { if (source.select) { source.select(); document.execCommand("copy"); } }
           const label = button.innerHTML;
@@ -116,6 +229,48 @@
       const chartTip = document.createElement("div");
       chartTip.className = "chart-tip d-none bg-dark border border-secondary-subtle rounded-2 px-2 py-1 shadow text-light";
       document.body.appendChild(chartTip);
+      // Stream-growth legend: click a name to hide or show that line. The hidden names are remembered
+      // in localStorage and put back when the chart is drawn again.
+      const chartHiddenKey = "lablog_stream_chart_hidden";
+      function hiddenChartSeries() {
+        try { return new Set(JSON.parse(localStorage.getItem(chartHiddenKey) || "[]")); }
+        catch (err) { return new Set(); }
+      }
+      function rememberChartSeries(hidden) {
+        try { localStorage.setItem(chartHiddenKey, JSON.stringify([...hidden])); }
+        catch (err) { /* private mode */ }
+      }
+      function setChartSeries(item, off) {
+        const svg = item.ownerSVGElement;
+        const series = svg && svg.querySelector('.series[data-series-index="' + item.dataset.seriesIndex + '"]');
+        item.classList.toggle("is-off", off);
+        item.setAttribute("aria-pressed", off ? "false" : "true");
+        if (series) series.classList.toggle("is-off", off);
+      }
+      function applyHiddenChartSeries() {
+        const hidden = hiddenChartSeries();
+        document.querySelectorAll(".legend-item[data-series]").forEach((item) => setChartSeries(item, hidden.has(item.dataset.series)));
+      }
+      function toggleChartSeries(item) {
+        const hidden = hiddenChartSeries();
+        const off = !item.classList.contains("is-off");
+        if (off) hidden.add(item.dataset.series);
+        else hidden.delete(item.dataset.series);
+        rememberChartSeries(hidden);
+        setChartSeries(item, off);
+      }
+      applyHiddenChartSeries();
+      document.addEventListener("click", (event) => {
+        const item = event.target.closest && event.target.closest(".legend-item[data-series-index]");
+        if (item) toggleChartSeries(item);
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const item = event.target.closest && event.target.closest(".legend-item[data-series-index]");
+        if (!item) return;
+        event.preventDefault();
+        toggleChartSeries(item);
+      });
       document.addEventListener("mousemove", (event) => {
         const col = event.target.closest && event.target.closest(".chart-tip-host [data-tip]");
         if (!col) { chartTip.classList.add("d-none"); return; }
@@ -125,34 +280,44 @@
         chartTip.style.left = `${flip ? event.clientX - chartTip.offsetWidth - 12 : event.clientX + 12}px`;
         chartTip.style.top = `${Math.max(8, event.clientY - chartTip.offsetHeight / 2)}px`;
       });
-      // Live refresh: pages with the live_marker tag poll its stamp and, when it moves, re-fetch
-      // themselves and swap every [data-live-part] (by id), highlighting rows whose data-entry is new.
+      // Live refresh: pages with the live_marker tag poll its stamp (every data-live-interval ms) and, when it
+      // moves, re-fetch themselves and swap every [data-live-part] (by id), highlighting rows whose data-entry
+      // is new. Paused while the tab is hidden or a #live-pause checkbox is ticked.
       (function () {
         const marker = document.getElementById("live-marker");
         if (!marker) return;
         let stamp = marker.dataset.stamp;
+        let busy = false;
         const url = `${marker.dataset.url}?keys=${encodeURIComponent(marker.dataset.keys)}`;
+        const interval = Math.max(1000, parseInt(marker.dataset.liveInterval, 10) || 15000);
+        const pause = document.getElementById("live-pause");
         async function check() {
-          if (document.hidden) return;
+          if (document.hidden || busy || (pause && pause.checked)) return;
+          busy = true;
           try {
             const latest = (await (await fetch(url, { cache: "no-store" })).json()).stamp;
             if (latest === stamp) return;
             const html = await (await fetch(window.location.href, { cache: "no-store" })).text();
             const doc = new DOMParser().parseFromString(html, "text/html");
             const seen = new Set(Array.from(document.querySelectorAll("[data-entry]"), (row) => row.dataset.entry));
+            const open = Array.from(document.querySelectorAll("[data-live-part] details[open][id]"), (el) => el.id);
             document.querySelectorAll("[data-live-part]").forEach((part) => {
               const fresh = doc.getElementById(part.id);
               if (fresh) part.replaceWith(fresh);
             });
+            open.forEach((id) => { const el = document.getElementById(id); if (el) el.open = true; });
+            document.dispatchEvent(new CustomEvent("lablog:live-updated", { detail: { doc } }));
             document.querySelectorAll("[data-entry]").forEach((row) => {
               if (seen.size && !seen.has(row.dataset.entry)) row.classList.add("live-new");
             });
             const freshMarker = doc.getElementById("live-marker");
             stamp = freshMarker ? freshMarker.dataset.stamp : latest;
           } catch (err) { /* offline or restarting; try again next tick */ }
+          finally { busy = false; }
         }
-        setInterval(check, 15000);
+        setInterval(check, interval);
         document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+        if (pause) pause.addEventListener("change", () => { if (!pause.checked) check(); });
       })();
       document.querySelectorAll("form[data-confirm]").forEach((form) => {
         form.addEventListener("submit", (event) => {

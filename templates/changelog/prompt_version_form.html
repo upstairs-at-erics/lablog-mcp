@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}New version · {{ prompt.ref }} · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width: 900px;">
+  <h1 class="h3 fw-bold text-white mb-3">New version of {{ prompt.ref }}</h1>
+  <form method="post" class="card bg-body-tertiary border-secondary-subtle rounded-4">
+    <div class="card-body">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-danger py-2 small">{{ form.non_field_errors }}</div>{% endif %}
+      {% include "changelog/_field.html" with field=form.text %}
+      {% include "changelog/_field.html" with field=form.change_summary %}
+      {% include "changelog/_field.html" with field=form.author %}
+      {% include "changelog/_field.html" with field=form.status %}
+      <button class="btn btn-info" type="submit">Save version</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

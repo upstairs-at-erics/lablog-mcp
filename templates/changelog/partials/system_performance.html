@@ -1,0 +1,315 @@
+{% comment %}System > Status, Performance tab: Logger webhook latency (live chart + stats + self-test). Params: performance, performance_error, perf_windows, perf_default_window, perf_self_test.{% endcomment %}
+{% if not performance %}
+  <div class="card bg-warning-subtle border-warning-subtle rounded-4 shadow-sm" id="perf-warning">
+    <div class="card-header bg-transparent border-warning-subtle py-3 px-4">
+      <h2 class="h6 fw-bold text-warning-emphasis mb-0"><i class="bi bi-exclamation-triangle-fill me-1"></i> Performance data unavailable</h2>
+    </div>
+    <div class="card-body px-4 py-3 small">
+      <p class="mb-2">{{ performance_error }}</p>
+      <p class="mb-0 text-body-secondary">Webhook timings are kept in Redis next to the logs, so there is nothing to show until Redis is back. The rest of LabLog works as usual.</p>
+    </div>
+  </div>
+{% else %}
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100" id="perf-chart-card">
+      <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-speedometer2 me-1"></i> Webhook latency</h2>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Time window" id="perf-window">
+          {% for key, spec in perf_windows.items %}
+            <input type="radio" class="btn-check" name="perf-window" id="perf-window-{{ key }}" value="{{ key }}" autocomplete="off"{% if key == perf_default_window %} checked{% endif %}>
+            <label class="btn btn-outline-info" for="perf-window-{{ key }}">{{ spec.label }}</label>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="card-body px-4 py-3">
+        <div class="alert alert-warning py-1 px-2 small mb-2" id="perf-live-error" hidden></div>
+        <svg id="perf-chart" class="w-100 text-body-secondary" viewBox="0 0 640 232" preserveAspectRatio="xMinYMid meet" role="img"
+             aria-label="Webhook latency over time" data-endpoint="{% url 'system_performance_json' %}" data-window="{{ perf_default_window }}">
+          <defs><clipPath id="perf-clip"><rect x="56" y="12" width="532" height="190"/></clipPath></defs>
+          <g stroke="currentColor" stroke-opacity="0.25" stroke-width="0.75">
+            <line x1="56" x2="588" y1="12" y2="12"/><line x1="56" x2="588" y1="107" y2="107"/><line x1="56" x2="588" y1="202" y2="202" stroke-opacity="0.5"/>
+            {% for x in "01234" %}<line x1="{% widthratio forloop.counter0 1 133 %}" x2="{% widthratio forloop.counter0 1 133 %}" y1="202" y2="206" transform="translate(56 0)"/>{% endfor %}
+          </g>
+          <g fill="currentColor" fill-opacity="0.75" font-size="11">
+            <text id="perf-y-2" x="50" y="12" text-anchor="end" dominant-baseline="middle"></text>
+            <text id="perf-y-1" x="50" y="107" text-anchor="end" dominant-baseline="middle"></text>
+            <text id="perf-y-0" x="50" y="202" text-anchor="end" dominant-baseline="middle">0 ms</text>
+            <text id="perf-r-2" x="594" y="12" dominant-baseline="middle"></text>
+            <text id="perf-r-1" x="594" y="107" dominant-baseline="middle"></text>
+            <text id="perf-r-0" x="594" y="202" dominant-baseline="middle">0</text>
+            <text id="perf-x-0" x="56" y="221" text-anchor="start"></text>
+            <text id="perf-x-1" x="189" y="221" text-anchor="middle"></text>
+            <text id="perf-x-2" x="322" y="221" text-anchor="middle"></text>
+            <text id="perf-x-3" x="455" y="221" text-anchor="middle"></text>
+            <text id="perf-x-4" x="588" y="221" text-anchor="end"></text>
+          </g>
+          <g clip-path="url(#perf-clip)">
+            <g id="perf-bars"></g>
+            <g id="perf-lines">
+              <path id="perf-p95" class="perf-line perf-line-p95" d=""/>
+              <path id="perf-avg" class="perf-line perf-line-avg" d=""/>
+            </g>
+          </g>
+          <text id="perf-empty" x="322" y="107" text-anchor="middle" fill="currentColor" fill-opacity="0.6" font-size="12">Waiting for webhook requests…</text>
+        </svg>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small text-body-secondary mt-1">
+          <span id="perf-legend">
+            <span class="perf-key perf-key-avg"></span> avg
+            <span class="perf-key perf-key-p95 ms-2"></span> p95
+            <span class="perf-key perf-key-req ms-2"></span> requests / bucket (right axis)
+            <span class="perf-key perf-key-err ms-2"></span> with errors
+          </span>
+          <span id="perf-poll-note"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100" id="perf-stats-card">
+      <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center">
+        <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-clipboard-data me-1"></i> Webhook stats</h2>
+        <span class="small text-body-secondary" id="perf-stats-window">last {{ performance.label }}</span>
+      </div>
+      <table class="table table-sm table-striped mb-0" id="perf-stats">
+        <tbody>
+          {% for row in performance.stats.rows %}
+            <tr>
+              <th scope="row" class="fw-normal text-body-secondary text-nowrap ps-4">{{ row.label }}</th>
+              <td class="pe-4 font-monospace small" data-stat="{{ row.key }}">{{ row.value }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="px-4 pt-2 small text-body-secondary" id="perf-stats-source">
+        <span id="perf-stats-basis">{% if performance.stats.source == "buckets" %}Percentiles estimated from minute buckets (busy window).{% else %}Exact, from every sample in the window.{% endif %}</span>
+        Server-side time from view entry to response; Redis is the entry's XADD alone.
+      </div>
+      <div class="card-footer bg-transparent border-secondary-subtle px-4 py-3 mt-2" id="perf-self-test">
+        {% if user.is_authenticated %}
+          <form method="post" action="{% url 'system_performance_self_test' %}" class="d-flex flex-wrap align-items-center gap-2">
+            {% csrf_token %}
+            <button class="btn btn-sm btn-outline-info" type="submit"><i class="bi bi-stopwatch me-1"></i> Run self-test</button>
+            <span class="small text-body-secondary">20 sequential posts to the hidden <code>perf-check</code> space through the live server.</span>
+          </form>
+          {% if perf_self_test %}
+            <div class="mt-3" id="perf-self-test-result">
+              <div class="small mb-1">
+                <span class="{% if perf_self_test.ok == perf_self_test.runs %}text-success{% else %}text-warning{% endif %}">{{ perf_self_test.ok }}/{{ perf_self_test.runs }} accepted</span>
+                <span class="text-body-secondary">· run {{ perf_self_test.run_id }} at <time datetime="{{ perf_self_test.run_at }}">{{ perf_self_test.run_at_label }}</time>
+                  · <a class="link-info text-decoration-none" href="{% url 'log_view' perf_self_test.space.slug %}">{{ perf_self_test.space.name }}</a></span>
+              </div>
+              {% if perf_self_test.error %}<div class="small text-warning mb-1">{{ perf_self_test.error }}</div>{% endif %}
+              <div class="table-responsive">
+                <table class="table table-sm mb-0 small font-monospace">
+                  <thead><tr class="text-body-secondary"><th class="fw-normal"></th><th class="fw-normal text-end">min</th><th class="fw-normal text-end">avg</th><th class="fw-normal text-end">p50</th><th class="fw-normal text-end">p95</th><th class="fw-normal text-end">max</th></tr></thead>
+                  <tbody>
+                    {% for row in perf_self_test.rows %}
+                      <tr><th scope="row" class="fw-normal text-nowrap">{{ row.label }}</th><td class="text-end">{{ row.min }}</td><td class="text-end">{{ row.avg }}</td><td class="text-end">{{ row.p50 }}</td><td class="text-end">{{ row.p95 }}</td><td class="text-end">{{ row.max }}</td></tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          {% endif %}
+        {% else %}
+          <span class="small text-body-secondary"><a class="link-info" href="{% url 'login' %}?next={{ request.get_full_path|urlencode }}">Log in</a> to run the self-test.</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{{ performance|json_script:"perf-initial" }}
+{{ perf_windows|json_script:"perf-windows" }}
+<script>
+  // Live latency chart: buckets are drawn in data coordinates (seconds, ms / requests) inside groups whose
+  // transform does the scrolling and rescaling, so each poll only appends or updates what changed.
+  (function () {
+    const svg = document.getElementById("perf-chart");
+    if (!svg) return;
+    const NS = "http://www.w3.org/2000/svg";
+    const WINDOW_KEY = "lablog:perf:window";
+    const L = 56, W = 532, H = 190, BASE = 12 + H;
+    const el = (id) => document.getElementById(id);
+    const windows = JSON.parse(el("perf-windows").textContent);
+    const initial = JSON.parse(el("perf-initial").textContent);
+    const pane = el("system-performance");
+    const bars = el("perf-bars"), lines = el("perf-lines"), avgPath = el("perf-avg"), p95Path = el("perf-p95");
+    const epoch0 = Date.now();
+    let state, timer = null, seq = 0, paused = false;
+
+    function reset(key) {
+      state = { window: key, spec: windows[key], buckets: new Map(), rects: new Map(), origin: null, lastT: null, skew: 0 };
+      while (bars.firstChild) bars.removeChild(bars.firstChild);
+    }
+
+    function nice(value) {
+      if (!(value > 0)) return 1;
+      const power = 10 ** Math.floor(Math.log10(value));
+      for (const step of [1, 2, 2.5, 5, 10]) if (step * power >= value) return step * power;
+      return 10 * power;
+    }
+    const fmt = (v) => (v >= 100 ? String(Math.round(v)) : String(Number(v.toFixed(v >= 10 ? 1 : 2))));
+    const clock = (ms, withSeconds) => new Date(ms).toLocaleTimeString([], withSeconds
+      ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
+    const setText = (id, text) => { el(id).textContent = text; };
+
+    function merge(data) {
+      state.skew = Date.now() - data.now_ms;
+      for (const bucket of data.buckets) {
+        state.buckets.set(bucket.t, bucket);
+        state.lastT = state.lastT === null ? bucket.t : Math.max(state.lastT, bucket.t);
+        state.origin = state.origin === null ? bucket.t : Math.min(state.origin, bucket.t);
+      }
+    }
+
+    function pathFor(sorted, key, size) {
+      let d = "";
+      for (const bucket of sorted) {
+        const value = bucket[key];
+        if (value === null || value === undefined) continue;
+        const x = ((bucket.t + size / 2 - epoch0) / 1000).toFixed(3);
+        // The zero-length first segment keeps a single point visible (round caps).
+        d += d ? `L${x} ${value} ` : `M${x} ${value} L${x} ${value} `;
+      }
+      return d.trim();
+    }
+
+    function tip(bucket) {
+      const errors = bucket.errors ? ` · ${bucket.errors} error${bucket.errors === 1 ? "" : "s"}` : "";
+      return `${clock(bucket.t, true)} · ${bucket.count} req · avg ${bucket.avg_ms} ms · p95 ${bucket.p95_ms} ms · max ${bucket.max_ms} ms${errors}`;
+    }
+
+    function render() {
+      const now = Date.now() - state.skew, span = state.spec.ms, size = state.spec.bucket_ms;
+      for (const t of [...state.buckets.keys()]) if (t + size < now - span) state.buckets.delete(t);
+      // Fills from the left: the axis starts at the first bucket seen until a whole window has passed,
+      // then ends at "now" and scrolls.
+      const start = state.origin === null ? now : Math.max(state.origin, now - span);
+      const sorted = [...state.buckets.values()].sort((a, b) => a.t - b.t);
+      const yMax = nice(Math.max(0, ...sorted.map((b) => Math.max(b.p95_ms || 0, b.avg_ms || 0))));
+      const rMax = nice(Math.max(0, ...sorted.map((b) => b.count)));
+      const sx = W / (span / 1000);
+      const x0 = L - ((start - epoch0) / 1000) * sx;
+      lines.setAttribute("transform", `translate(${x0.toFixed(3)} ${BASE}) scale(${sx.toFixed(6)} ${(-H / yMax).toFixed(6)})`);
+      bars.setAttribute("transform", `translate(${x0.toFixed(3)} ${BASE}) scale(${sx.toFixed(6)} ${(-H / rMax).toFixed(6)})`);
+      avgPath.setAttribute("d", pathFor(sorted, "avg_ms", size));
+      p95Path.setAttribute("d", pathFor(sorted, "p95_ms", size));
+      for (const bucket of sorted) {
+        let rect = state.rects.get(bucket.t);
+        if (!rect) {
+          rect = document.createElementNS(NS, "rect");
+          rect.appendChild(document.createElementNS(NS, "title"));
+          rect.setAttribute("x", ((bucket.t - epoch0) / 1000 + (size / 1000) * 0.1).toFixed(3));
+          rect.setAttribute("width", ((size / 1000) * 0.8).toFixed(3));
+          rect.setAttribute("y", "0");
+          bars.appendChild(rect);
+          state.rects.set(bucket.t, rect);
+        }
+        rect.setAttribute("height", String(bucket.count));
+        rect.setAttribute("class", bucket.errors ? "perf-bar perf-bar-error" : "perf-bar");
+        rect.firstChild.textContent = tip(bucket);
+      }
+      for (const [t, rect] of state.rects) {
+        if (!state.buckets.has(t)) { rect.remove(); state.rects.delete(t); }
+      }
+      setText("perf-y-2", `${fmt(yMax)} ms`);
+      setText("perf-y-1", `${fmt(yMax / 2)} ms`);
+      setText("perf-r-2", `${fmt(rMax)} req`);
+      setText("perf-r-1", fmt(rMax / 2));
+      for (let i = 0; i < 5; i++) {
+        const moment = start + (span * i) / 4;
+        setText(`perf-x-${i}`, span > 3600000
+          ? new Date(moment).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+          : clock(moment, span <= 300000));
+      }
+      el("perf-empty").style.display = sorted.length ? "none" : "";
+    }
+
+    function showStats(stats) {
+      for (const row of stats.rows) {
+        const cell = document.querySelector(`#perf-stats [data-stat="${row.key}"]`);
+        if (cell) cell.textContent = row.value;
+      }
+      setText("perf-stats-window", `last ${state.spec.label}`);
+      setText("perf-stats-basis", stats.source === "buckets"
+        ? "Percentiles estimated from minute buckets (busy window)." : "Exact, from every sample in the window.");
+    }
+
+    function showError(message) {
+      const box = el("perf-live-error");
+      box.textContent = message;
+      box.hidden = !message;
+    }
+
+    function note() {
+      setText("perf-poll-note", paused ? "Paused while hidden" : `Live · every ${state.spec.poll_ms / 1000} s`);
+    }
+
+    const showing = () => document.visibilityState === "visible" && pane.classList.contains("active");
+
+    function schedule() {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (showing()) poll(false);
+        else { paused = true; note(); }
+      }, state.spec.poll_ms);
+    }
+
+    async function poll(full) {
+      const mine = ++seq;
+      clearTimeout(timer);
+      try {
+        const params = new URLSearchParams({ window: state.window });
+        if (!full && state.lastT !== null) params.set("since", state.lastT);
+        const response = await fetch(`${svg.dataset.endpoint}?${params}`, { cache: "no-store", headers: { Accept: "application/json" } });
+        const data = await response.json();
+        if (mine !== seq) return;
+        if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        showError("");
+        merge(data);
+        render();
+        showStats(data.stats);
+      } catch (err) {
+        if (mine === seq) showError(err.message || "Could not load performance data.");
+      } finally {
+        if (mine === seq) schedule();
+      }
+    }
+
+    function resume() {
+      if (paused && showing()) { paused = false; note(); poll(false); }
+    }
+
+    document.addEventListener("visibilitychange", resume);
+    document.querySelectorAll('[data-tab-value="performance"]').forEach((button) => button.addEventListener("shown.bs.tab", resume));
+    document.querySelectorAll('input[name="perf-window"]').forEach((radio) => radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      try { localStorage.setItem(WINDOW_KEY, radio.value); } catch (err) { /* private mode */ }
+      reset(radio.value);
+      paused = false;
+      note();
+      render();
+      poll(true);
+    }));
+
+    let saved = null;
+    try { saved = localStorage.getItem(WINDOW_KEY); } catch (err) { saved = null; }
+    if (saved && windows[saved] && saved !== svg.dataset.window) {
+      // The embedded data is for the default window, so fetch the remembered one instead.
+      el(`perf-window-${saved}`).checked = true;
+      reset(saved);
+      render();
+      note();
+      poll(true);
+    } else {
+      reset(svg.dataset.window);
+      if (initial) { merge(initial); showStats(initial.stats); }
+      render();
+      note();
+      schedule();
+    }
+  })();
+</script>
+{% endif %}

@@ -1,10 +1,141 @@
 <script>
   (function () {
+    const token = document.querySelector("[name=csrfmiddlewaretoken]");
+    if (!token) return;
+    document.querySelectorAll("[data-markdown-preview]").forEach((box) => {
+      const preview = document.getElementById(box.dataset.markdownPreview);
+      if (!preview) return;
+      let timer = null;
+      const paint = () => {
+        const data = new FormData();
+        data.append("text", box.value);
+        fetch("{% url 'markdown_preview' %}", { method: "POST", headers: { "X-CSRFToken": token.value }, body: data })
+          .then((response) => (response.ok ? response.text() : Promise.reject()))
+          .then((html) => { preview.innerHTML = html; })
+          .catch(() => {});
+      };
+      box.addEventListener("input", () => {
+        clearTimeout(timer);
+        timer = setTimeout(paint, 200);
+      });
+    });
+    const briefForm = document.getElementById("brief-form");
+    if (briefForm) {
+      const kept = {};
+      ["description", "rationale"].forEach((name) => {
+        const box = briefForm.querySelector(`[name="${name}"]`);
+        if (box) kept[name] = box.defaultValue;
+      });
+      let timer = null;
+      const saveBrief = () => {
+        const data = new FormData(briefForm);
+        Object.entries(kept).forEach(([name, value]) => data.set(name, value));
+        const error = document.getElementById("brief-autosave-error");
+        fetch(briefForm.action, { method: "POST", headers: { "X-CSRFToken": token.value, "X-Autosave": "1" }, body: data })
+          .then(async (response) => {
+            if (response.ok) {
+              if (error) error.textContent = "";
+              const updated = document.getElementById("brief-updated");
+              if (updated) updated.textContent = "updated: 0 min ago";
+              briefForm.querySelectorAll("select").forEach((field) => {
+                Array.from(field.options).forEach((option) => { option.defaultSelected = option.selected; });
+              });
+              return;
+            }
+            const payload = await response.json().catch(() => ({}));
+            const messages = Object.values(payload.errors || {}).flat();
+            if (error) error.textContent = messages.join(" ");
+          })
+          .catch(() => { if (error) error.textContent = "Could not save."; });
+      };
+      const schedule = () => {
+        clearTimeout(timer);
+        timer = setTimeout(saveBrief, 400);
+      };
+      briefForm.querySelectorAll("select, input[type=checkbox]").forEach((field) => field.addEventListener("change", schedule));
+      briefForm.querySelectorAll("[name=title], [name=source], [name=rejection_reason]").forEach((field) => field.addEventListener("input", schedule));
+    }
+    document.querySelectorAll("[data-markdown-modal]").forEach((modal) => {
+      const box = document.getElementById(modal.dataset.markdownModal);
+      if (!box) return;
+      let original = box.value;
+      modal.addEventListener("show.bs.modal", () => { original = box.value; });
+      modal.addEventListener("hidden.bs.modal", () => {
+        if (box.value === original) return;
+        box.value = original;
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const form = modal.closest("form");
+      if (form) form.addEventListener("submit", () => { original = box.value; });
+    });
+  })();
+  (function () {
     const status = document.getElementById("id_status");
     const wrap = document.getElementById("rejection-wrap");
     if (!status || !wrap) return;
     const sync = () => wrap.classList.toggle("d-none", status.value !== "rejected" && !wrap.querySelector(".text-danger"));
     status.addEventListener("change", sync);
     sync();
+  })();
+  (function () {
+    const target = document.getElementById("tagging-summary");
+    const panel = document.getElementById("brief-tagging");
+    const sources = [
+      [document.getElementById("id_host"), "bi-hdd-rack", "input:checked"],
+      [document.getElementById("id_guest"), "bi-box", "input:checked"],
+      [document.getElementById("id_service"), "bi-gear-wide-connected", "option:checked"],
+    ];
+    if (target && sources.some(([field]) => field)) {
+      const chip = (iconName, text) => {
+        const badge = document.createElement("span");
+        badge.className = "badge text-bg-dark border border-secondary-subtle";
+        const icon = document.createElement("i");
+        icon.className = "bi " + iconName + " me-1";
+        badge.append(icon, text);
+        return badge;
+      };
+      const paint = () => {
+        target.replaceChildren();
+        sources.forEach(([field, iconName, selector]) => {
+          if (!field) return;
+          field.querySelectorAll(selector).forEach((item) => {
+            if (!item.value) return;
+            target.append(chip(iconName, item.value));
+          });
+        });
+      };
+      sources.forEach(([field]) => field && field.addEventListener("change", paint));
+      paint();
+    }
+    document.addEventListener("lablog:live-updated", (event) => {
+      const doc = event.detail && event.detail.doc;
+      if (!doc) return;
+      ["id_status", "id_priority", "id_project"].forEach((id) => {
+        const current = document.getElementById(id);
+        const fresh = doc.getElementById(id);
+        if (!current || !fresh || document.activeElement === current) return;
+        const dirty = Array.from(current.options).some((option) => option.selected !== option.defaultSelected);
+        if (dirty || current.value === fresh.value) return;
+        current.innerHTML = fresh.innerHTML;
+        current.value = fresh.value;
+        Array.from(current.options).forEach((option) => { option.defaultSelected = option.selected; });
+      });
+      const status = document.getElementById("id_status");
+      const wrap = document.getElementById("rejection-wrap");
+      if (status && wrap) wrap.classList.toggle("d-none", status.value !== "rejected" && !wrap.querySelector(".text-danger"));
+    });
+    document.querySelectorAll("[data-open-key]").forEach((panel) => {
+      const rememberOpen = (open) => {
+        try { localStorage.setItem(panel.dataset.openKey, open ? "1" : "0"); } catch (err) { /* private mode */ }
+      };
+      panel.addEventListener("shown.bs.collapse", () => rememberOpen(true));
+      panel.addEventListener("hidden.bs.collapse", () => rememberOpen(false));
+    });
+    if (!panel) return;
+    const remember = (open) => {
+      try { localStorage.setItem("lablog_brief_tagging_open", open ? "1" : "0"); } catch (err) { /* private mode */ }
+    };
+    panel.addEventListener("shown.bs.collapse", () => remember(true));
+    panel.addEventListener("hidden.bs.collapse", () => remember(false));
   })();
 </script>

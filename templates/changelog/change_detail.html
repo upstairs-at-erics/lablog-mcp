@@ -61,13 +61,25 @@
     </div>
     {% endif %}
     {% if entry.brief %}
-    <div class="col-md-6">
+    <div class="{% if entry.prompt_version %}col-md-6{% else %}col-12{% endif %}">
       <div class="card bg-body-tertiary border-info-subtle rounded-4 h-100">
         <div class="card-body">
           <div class="small text-info fw-semibold mb-1"><i class="bi bi-kanban me-1"></i>Linked brief</div>
           {% ref_badge entry.brief %}
           <a href="{% url 'brief_detail' entry.brief.slug %}" class="text-white ms-1">{{ entry.brief.title }}</a>
           <span class="ms-2">{% status_badge entry.brief %}</span>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+    {% if entry.prompt_version %}
+    <div class="{% if entry.brief %}col-md-6{% else %}col-12{% endif %}">
+      <div class="card bg-body-tertiary border-danger-subtle rounded-4 h-100">
+        <div class="card-body">
+          <div class="small text-danger fw-semibold mb-1"><i class="bi bi-file-earmark-code me-1"></i>Linked prompt</div>
+          {% ref_badge entry.prompt_version %}
+          <a href="{% url 'prompt_version_detail' entry.prompt_version.prompt.ref entry.prompt_version.number %}" class="text-white ms-1">{{ entry.prompt_version.prompt.title }}</a>
+          <span class="ms-2">{% prompt_status_badge entry.prompt_version.status %}</span>
         </div>
       </div>
     </div>

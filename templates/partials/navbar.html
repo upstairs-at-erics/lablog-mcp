@@ -24,6 +24,21 @@
           </a>
         </li>
         <li class="nav-item">
+          <a class="nav-link{% if nav_section == 'prompts' %} active{% endif %}" href="{% url 'prompt_list' %}">
+            <i class="bi bi-file-earmark-code me-1"></i> Prompts
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link{% if nav_section == 'milestones' %} active{% endif %}" href="{% url 'milestone_list' %}">
+            <i class="bi bi-trophy me-1"></i> Milestones
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link{% if nav_section == 'logs' %} active{% endif %}" href="{% url 'log_setup' %}">
+            <i class="bi bi-terminal me-1"></i> Logger
+          </a>
+        </li>
+        <li class="nav-item">
           <a class="nav-link{% if nav_section == 'dashboard' %} active{% endif %}" href="{% url 'dashboard' %}">
             <i class="bi bi-speedometer me-1"></i> Dashboard
           </a>
@@ -38,6 +53,13 @@
                 <i class="bi bi-activity me-2"></i> Status
               </a>
             </li>
+            {% if user.is_authenticated %}
+              <li>
+                <a class="dropdown-item{% if nav_url_name == 'manage_projects' or nav_url_name == 'project_create' or nav_url_name == 'project_edit' or nav_url_name == 'category_create' or nav_url_name == 'category_edit' %} active{% endif %}" href="{% url 'manage_projects' %}">
+                  <i class="bi bi-sliders me-2"></i> Projects &amp; Categories
+                </a>
+              </li>
+            {% endif %}
             <li>
               <a class="dropdown-item{% if nav_url_name == 'host_list' or nav_url_name == 'host_edit' %} active{% endif %}" href="{% url 'host_list' %}">
                 <i class="bi bi-hdd-network me-2"></i> Hosts
@@ -58,6 +80,11 @@
                 <i class="bi bi-key me-2"></i> API &amp; MCP
               </a>
             </li>
+            <li>
+              <a class="dropdown-item{% if nav_url_name == 'log_rotation' %} active{% endif %}" href="{% url 'log_rotation' %}">
+                <i class="bi bi-recycle me-2"></i> Log Rotation
+              </a>
+            </li>
             <li><hr class="dropdown-divider border-secondary-subtle"></li>
             <li>
               <a class="dropdown-item text-warning" href="{% url 'admin:index' %}">
@@ -70,7 +97,7 @@
 
       <div class="d-flex align-items-center gap-2">
         <div class="dropdown" id="project-focus">
-          <button class="btn btn-dark border-secondary-subtle rounded-pill dropdown-toggle d-flex align-items-center gap-2 px-3 py-2 focus-pill{% if nav_section == 'projects' %} border-info{% endif %}" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Project focus: scopes the Changelog and Briefs">
+          <button class="btn btn-dark border-secondary-subtle rounded-pill dropdown-toggle d-flex align-items-center gap-2 px-3 py-2 focus-pill{% if nav_section == 'projects' %} border-info{% endif %}" type="button" data-bs-toggle="dropdown" data-bs-boundary="viewport" aria-expanded="false" title="Project focus: scopes the Changelog, Briefs, Milestones and Logger">
             {% if focused_project %}
               <i class="bi bi-circle-fill" style="color: {{ focused_project.color }}; font-size: .6rem;"></i>
               <span class="text-truncate focus-pill-name">{{ focused_project.name }}</span>
@@ -79,7 +106,7 @@
               <span class="text-truncate focus-pill-name">All Projects</span>
             {% endif %}
           </button>
-          <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark shadow border-secondary-subtle">
+          <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark shadow border-secondary-subtle focus-menu">
             <li><h6 class="dropdown-header">Project focus</h6></li>
             <li>
               <form method="post" action="{% url 'focus' 'all' %}" class="m-0">
@@ -95,19 +122,11 @@
                   {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
                   <button type="submit" class="dropdown-item{% if focused_project.slug == p.slug %} active{% endif %}">
                     <i class="bi bi-circle-fill me-2" style="color: {{ p.color }}; font-size: .6rem;"></i> {{ p.name }}
-                    <span class="small font-monospace text-body-secondary ms-2">{{ p.ref }}</span>
+                    <span class="small font-monospace text-body-secondary ms-2">{{ p.ref }}</span>{% if p.log_space_count %}<i class="bi bi-star-fill text-warning ms-1" style="font-size: .7rem;" title="Has log spaces"></i>{% endif %}
                   </button>
                 </form>
               </li>
             {% endfor %}
-            {% if user.is_authenticated %}
-              <li><hr class="dropdown-divider border-secondary-subtle"></li>
-              <li>
-                <a class="dropdown-item{% if nav_url_name == 'manage_projects' %} active{% endif %}" href="{% url 'manage_projects' %}">
-                  <i class="bi bi-sliders me-2"></i> Manage Projects &amp; Categories
-                </a>
-              </li>
-            {% endif %}
           </ul>
         </div>
         {% if user.is_authenticated %}
@@ -130,6 +149,11 @@
               </li>
               <li><hr class="dropdown-divider border-secondary-subtle"></li>
               <li>
+                <a class="dropdown-item" href="{% url 'quickstart' %}">
+                  <i class="bi bi-signpost-2 me-2"></i> Quickstart
+                </a>
+              </li>
+              <li>
                 <a class="dropdown-item" href="{% url 'changelog' %}">
                   <i class="bi bi-house-door me-2"></i> Home
                 </a>
@@ -137,6 +161,11 @@
               <li>
                 <a class="dropdown-item" href="{% url 'token_list' %}">
                   <i class="bi bi-key me-2"></i> API &amp; MCP
+                </a>
+              </li>
+              <li>
+                <a class="dropdown-item text-warning" href="/api/v1/">
+                  <i class="bi bi-key me-2"></i> API Panel
                 </a>
               </li>
               {% if user.is_staff or user.is_superuser %}

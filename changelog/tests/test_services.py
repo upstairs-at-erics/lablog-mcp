@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from django.core.management import call_command
 
@@ -9,12 +11,7 @@ from .test_mcp import tool_data, tool_error_text
 
 @pytest.fixture
 def p5(db):
-    return Host.objects.create(name="node-1", slug="node-1")
-
-
-@pytest.fixture
-def lablog_svc(p5):
-    return Service.objects.create(name="lablog", slug="lablog", default_host=p5, description="This app")
+    return Host.objects.get(slug="node-1")
 
 
 @pytest.fixture
@@ -30,13 +27,14 @@ def seaweed(pve1):
 # -- model & seed ---------------------------------------------------------------------
 
 
-def test_services_are_not_auto_seeded(db):
-    assert Service.objects.count() == 0
+def test_active_lablog_is_seeded_on_p5(p5):
+    service = Service.objects.get(slug="lablog-app")
+    assert service.name == "lablog-app" and service.default_host == p5 and service.is_active
 
 
 def test_seed_command_is_idempotent(db, capsys):
     call_command("seed_lablog")
-    assert Service.objects.count() == 0
+    assert Service.objects.filter(slug="lablog-app").count() == 1
     assert "0 service(s)" in capsys.readouterr().out
 
 
@@ -74,9 +72,23 @@ def test_services_page_requires_login(client, db):
     assert response.status_code == 302 and "/login" in response["Location"]
 
 
-def test_services_page_lists(auth_client, seaweed, lablog_svc):
+def test_services_page_lists(auth_client, seaweed):
     body = auth_client.get("/system/services/").content.decode()
-    assert "lablog" in body and "SeaweedFS" in body and "pve1" in body and "node-1" in body
+    assert "lablog-app" in body and "SeaweedFS" in body and "pve1" in body and "node-1" in body
+    assert 'data-bs-target="#add-service"' in body and 'id="add-service"' in body and "col-lg-4" not in body
+    assert "mdi-pencil-outline" in body and "mdi-delete-outline" in body and "sort-head" in body
+
+
+def test_services_page_sorts_and_remembers(auth_client, seaweed):
+    seaweed.is_active = False
+    seaweed.save()
+    names = lambda sort: re.findall(r"<td class=\"ps-4 text-white\">([^<]+)", auth_client.get("/system/services/", {"sort": sort}).content.decode())
+    assert names("name") == sorted(names("name"), key=str.casefold)
+    assert names("status")[-1] == "SeaweedFS"
+    assert auth_client.get("/system/services/").status_code == 302
+    remembered = auth_client.get("/system/services/", follow=True)
+    assert remembered.redirect_chain[-1][0].endswith("sort=status")
+    assert auth_client.get("/system/services/", {"sort": "nope"}).url == "/system/services/"
 
 
 def test_system_menu_has_services_under_hosts(auth_client):
@@ -91,9 +103,12 @@ def test_create_service(auth_client, pve1):
     assert service.slug == "grafana" and service.default_host == pve1
 
 
-def test_create_duplicate_case_insensitive(auth_client, db, lablog_svc):
-    response = auth_client.post("/system/services/", {"name": "LABLOG", "sort_order": 0})
-    assert response.status_code == 200 and "already exists" in response.content.decode()
+def test_create_duplicate_case_insensitive(auth_client, db):
+    response = auth_client.post("/system/services/", {"name": "LABLOG-APP", "sort_order": 0})
+    html = response.content.decode()
+    modal = html[html.index('id="add-service"'):]
+    assert response.status_code == 200 and "already exists" in modal
+    assert "data-open-on-load" in modal[:modal.index(">")]
 
 
 def test_edit_service_renames(auth_client, seaweed, homelab):
@@ -111,11 +126,11 @@ def test_delete_service(auth_client, seaweed):
     assert not Service.objects.filter(pk=seaweed.pk).exists()
 
 
-def test_change_form_service_dropdown(auth_client, seaweed, lablog_svc):
+def test_change_form_service_dropdown(auth_client, seaweed):
     Service.objects.create(name="retired-app", is_active=False)
     body = auth_client.get("/changes/new/").content.decode()
     assert '<select name="service"' in body
-    assert 'value="SeaweedFS"' in body and 'value="lablog"' in body and 'value="retired-app"' not in body
+    assert 'value="SeaweedFS"' in body and 'value="lablog-app"' in body and 'value="retired-app"' not in body
 
 
 def test_brief_form_keeps_legacy_service(auth_client, brief):
@@ -140,13 +155,13 @@ def test_api_requires_auth(client, db):
     assert client.get("/api/v1/services/").status_code == 401
 
 
-def test_api_list_filters(api, seaweed, lablog_svc):
+def test_api_list_filters(api, seaweed):
     Service.objects.create(name="retired-app", is_active=False)
     names = lambda **q: {s["name"] for s in api.get("/api/v1/services/", q).json()["results"]}  # noqa: E731
-    assert names() == {"lablog", "SeaweedFS", "retired-app"}
-    assert names(active="true") == {"lablog", "SeaweedFS"}
+    assert names() == {"lablog-app", "SeaweedFS", "retired-app"}
+    assert names(active="true") == {"lablog-app", "SeaweedFS"}
     assert names(active="false") == {"retired-app"}
-    assert names(host="node-1") == {"lablog"}
+    assert names(host="node-1") == {"lablog-app"}
     assert names(host="PVE1") == {"SeaweedFS"}
     assert names(q="object") == {"SeaweedFS"}
 
@@ -211,13 +226,13 @@ def test_api_change_normalizes_host_and_service(api, seaweed):
     assert response.json()["host"] == "pve1" and response.json()["service"] == "SeaweedFS"
 
 
-def test_api_brief_normalizes_by_slug(api, p5, lablog_svc):
+def test_api_brief_normalizes_by_slug(api, p5):
     response = api.post(
-        "/api/v1/briefs/", {"project": "homelab", "title": "Backups", "host": "NODE-1", "service": "LABLOG"}
+        "/api/v1/briefs/", {"project": "homelab", "title": "Backups", "host": "NODE-1", "service": "Lablog-App"}
     )
     assert response.status_code == 201, response.content
     brief = Brief.objects.get(title="Backups")
-    assert brief.host == "node-1" and brief.service == "lablog"
+    assert brief.host == "node-1" and brief.service == "lablog-app"
 
 
 def test_api_patch_normalizes(api, seaweed, change):
@@ -251,13 +266,13 @@ def test_brief_completion_change_normalizes(api, seaweed, homelab):
 # -- MCP service tools ----------------------------------------------------------------
 
 
-def test_mcp_list_services(mcp, seaweed, lablog_svc):
+def test_mcp_list_services(mcp, seaweed):
     Service.objects.create(name="retired-app", is_active=False)
     names = lambda **a: {s["name"] for s in tool_data(mcp.call("list_services", **a))["services"]}  # noqa: E731
-    assert names() == {"lablog", "SeaweedFS", "retired-app"}
-    assert names(active=True) == {"lablog", "SeaweedFS"}
+    assert names() == {"lablog-app", "SeaweedFS", "retired-app"}
+    assert names(active=True) == {"lablog-app", "SeaweedFS"}
     assert names(active=False) == {"retired-app"}
-    assert names(host="node-1") == {"lablog"}
+    assert names(host="node-1") == {"lablog-app"}
     assert names(q="object") == {"SeaweedFS"}
 
 
@@ -281,14 +296,14 @@ def test_mcp_upsert_service_renames_and_clears_host(mcp, seaweed, homelab):
     assert brief.service == "Seaweed"
 
 
-def test_mcp_upsert_service_errors(mcp, seaweed, lablog_svc):
+def test_mcp_upsert_service_errors(mcp, seaweed):
     assert "Give `service`" in tool_error_text(mcp.call("upsert_service", description="x"))
     assert "Unknown service" in tool_error_text(mcp.call("upsert_service", service="nope", name="x"))
     assert "Unknown host" in tool_error_text(mcp.call("upsert_service", name="Grafana", default_host="nope"))
-    assert "already exists" in tool_error_text(mcp.call("upsert_service", service="seaweedfs", name="lablog"))
+    assert "already exists" in tool_error_text(mcp.call("upsert_service", service="seaweedfs", name="lablog-app"))
 
 
-def test_mcp_delete_service(mcp, seaweed, lablog_svc):
+def test_mcp_delete_service(mcp, seaweed):
     assert tool_data(mcp.call("delete_service", service="SeaweedFS"))["deleted"] == "SeaweedFS"
     assert "Unknown service" in tool_error_text(mcp.call("delete_service", service="SeaweedFS"))
 

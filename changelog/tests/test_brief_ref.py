@@ -9,7 +9,7 @@ from .test_mcp import tool_data, tool_error_text
 @pytest.fixture
 def long_brief(homelab):
     return Brief.objects.create(
-        project=homelab, title="Promote db-1 to primary production DB server and swap hosts", description="x"
+        project=homelab, title="Promote ubuntu24-db to primary production DB server and swap hosts", description="x"
     )
 
 

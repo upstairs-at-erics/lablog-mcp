@@ -1,11 +1,74 @@
 import json
 
+import fakeredis
 import pytest
 from django.contrib.auth import get_user_model
+from fakeredis._commands import Key, command
+from fakeredis._socket import FakeSocket
 from django.test import Client
 
 from changelog.models import Brief, Category, ChangeEntry, Project
+from changelog.services import logs
 from changelog.services.tokens import create_token
+
+
+FAKE_STREAM_BASE_BYTES = 600
+FAKE_ENTRY_BYTES = 100
+
+
+@command(name="MEMORY USAGE", fixed=(Key(missing_return=None),), repeat=(bytes,))
+def _fake_memory_usage(self, key, *args):
+    """fakeredis has no MEMORY USAGE: a stream costs FAKE_STREAM_BASE_BYTES + FAKE_ENTRY_BYTES per entry."""
+    return FAKE_STREAM_BASE_BYTES + FAKE_ENTRY_BYTES * len(key.value)
+
+
+FakeSocket._fake_memory_usage = _fake_memory_usage
+
+
+@pytest.fixture(autouse=True)
+def no_canonical_host_redirect(settings):
+    """Tests use host `testserver`. The live .env sends every other host to MagicDNS."""
+    settings.CANONICAL_HOST = ""
+
+
+@pytest.fixture(autouse=True)
+def clear_ingest_cache():
+    """The slug and retention caches live for the process; a test must not inherit another's."""
+    from changelog.services.ingest_cache import clear
+
+    clear()
+    yield
+    clear()
+
+
+@pytest.fixture(autouse=True)
+def fake_redis(settings, monkeypatch):
+    """
+    Every test gets its own in-memory Redis; nothing ever reaches a live Redis. REDIS_URL
+    points at a closed port too, so a code path that skipped get_client() would fail rather than connect.
+    """
+    client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    settings.REDIS_URL = "redis://127.0.0.1:1/15"
+    monkeypatch.setattr(logs, "get_client", lambda: client)
+    monkeypatch.setattr(logs, "_last_trim", {})
+    return client
+
+
+# Extra projects the tests use. A fresh install only seeds Homelab.
+SAMPLE_PROJECTS = [
+    ("Shakedown Online", "shakedown-online", "#10b981"),
+    ("Shakedown App", "shakedown-app", "#8b5cf6"),
+    ("Active-Lab", "active-lab", "#f59e0b"),
+    ("Active-Shelf", "active-shelf", "#06b6d4"),
+]
+
+
+@pytest.fixture(autouse=True)
+def sample_projects(db):
+    for order, (name, slug, color) in enumerate(SAMPLE_PROJECTS, start=2):
+        Project.objects.get_or_create(
+            slug=slug, defaults={"name": name, "color": color, "sort_order": order * 10}
+        )
 
 
 @pytest.fixture
@@ -14,11 +77,8 @@ def homelab(db):
 
 
 @pytest.fixture
-def demo_app(db):
-    project, _ = Project.objects.get_or_create(
-        slug="demo-app", defaults={"name": "Demo App", "color": "#10b981", "sort_order": 20}
-    )
-    return project
+def shakedown(sample_projects):
+    return Project.objects.get(slug="shakedown-online")
 
 
 @pytest.fixture
@@ -28,7 +88,7 @@ def networking(homelab):
 
 @pytest.fixture
 def user(db):
-    return get_user_model().objects.create_user("alice", password="correct-horse-battery")
+    return get_user_model().objects.create_user("mark", password="correct-horse-battery")
 
 
 @pytest.fixture

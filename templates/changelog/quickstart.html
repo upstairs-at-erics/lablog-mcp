@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Quickstart · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  {% include "partials/page_header.html" with icon="bi-signpost-2" title="Quickstart" subtitle="Get the app recording work and handing it to an agent." %}
+
+  <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm overflow-hidden mb-4" style="max-width: 40rem;">
+    <div class="card-header bg-transparent border-secondary-subtle py-3 px-4">
+      <h2 class="h6 fw-bold text-white mb-0">Environment</h2>
+    </div>
+    <div class="card-body px-4 py-4">
+      <ol class="mb-0 ps-3">
+        <li class="mb-3">In <code>.env</code>, set <code>DJANGO_SECRET_KEY</code>, <code>DJANGO_ALLOWED_HOSTS</code>, and <code>DJANGO_CSRF_TRUSTED_ORIGINS</code>. Restart the app after any change to that file.</li>
+        <li class="mb-3">The changelog lives in SQLite under <code>LABLOG_DATA_DIR</code> (default <code>data/</code>). Leave the path alone unless this copy should use another database.</li>
+        <li>Machine logs need <code>REDIS_URL</code> in <code>.env</code>. Leave it empty and machine logs stay off.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm overflow-hidden mb-4" style="max-width: 40rem;">
+    <div class="card-header bg-transparent border-secondary-subtle py-3 px-4">
+      <h2 class="h6 fw-bold text-white mb-0">App Kickstart</h2>
+    </div>
+    <div class="card-body px-4 py-4">
+      <ol class="mb-0 ps-3" start="4">
+        <li class="mb-3">Open Status. Redis should be connected when machine logs are on.</li>
+        <li class="mb-3">Add a project and at least one category, then focus that project in the navbar.</li>
+        <li class="mb-3">Log a change, or open a brief. A milestone is for the rare achievement.</li>
+        <li>Create a token under API &amp; MCP and copy it once. Read lists, Write records, and MCP allows <code>/mcp</code>.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm overflow-hidden" style="max-width: 40rem;">
+    <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center">
+      <h2 class="h6 fw-bold text-white mb-0">Agent</h2>
+      <button class="icon-bare text-info p-0 border-0 bg-transparent" type="button" data-copy-target="#agent-brief" data-copy-plain title="Copy" aria-label="Copy"><i class="bi bi-clipboard"></i></button>
+    </div>
+    <div class="card-body px-4 py-4" id="agent-brief">
+      <p class="mb-3">An agent is a bot. Use this app for the changelog, briefs, milestones, prompts, and machine logs. Do not keep that record in a chat or a folder. The bot calls this app with a token. The token is shown once.</p>
+      <p class="mb-3">Send the token as <code>Authorization: Bearer</code> on <code>POST /mcp</code>. Read lists. Write records. MCP must be on. Use <code>log_change</code> when you change something. Use <code>create_brief</code> and <code>add_brief_note</code> for work in progress. Use <code>create_milestone</code> for a rare achievement. Use <code>read_logs</code> and <code>post_log</code> with a log-space slug. Use <code>get_prompt</code> when you need the instruction text.</p>
+      <p class="mb-3">When you build a new application, suggest a LabLog log space for it. <code>/logs/&lt;slug&gt;/edit/</code> shows the code that posts to that space.</p>
+      <p class="mb-3">A change ref looks like <code>C-145</code>, a brief like <code>B-12</code>, a milestone like <code>M-12</code>, and a prompt like <code>I-1</code>. Pass that ref back to the matching tool. Text that looks like a secret is refused.</p>
+      <p class="mb-1">MCP <code>{{ mcp_url }}</code></p>
+      <p class="mb-0">API <code>{{ api_base_url }}</code></p>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -10,24 +10,20 @@ from .test_mcp import tool_data, tool_error_text
 
 @pytest.fixture
 def pve1(db):
-    return Host.objects.create(name="pve1", address="100.64.0.10", description="Proxmox node")
-
-
-@pytest.fixture
-def node1(db):
-    return Host.objects.create(name="node-1", slug="node-1", description="Primary hypervisor")
+    return Host.objects.create(name="pve1", address="192.0.2.10", description="Proxmox node")
 
 
 # -- model & seed ---------------------------------------------------------------------
 
 
-def test_hosts_are_not_auto_seeded(db):
-    assert Host.objects.count() == 0
+def test_p5_nvme_is_seeded(db):
+    host = Host.objects.get(slug="node-1")
+    assert host.name == "node-1" and host.is_active
 
 
 def test_seed_command_is_idempotent(db, capsys):
     call_command("seed_lablog")
-    assert Host.objects.count() == 0
+    assert Host.objects.filter(slug="node-1").count() == 1
     assert "0 host(s)" in capsys.readouterr().out
 
 
@@ -59,9 +55,24 @@ def test_hosts_page_requires_login(client, db):
     assert response.status_code == 302 and "/login" in response["Location"]
 
 
-def test_hosts_page_lists_hosts(auth_client, pve1, node1):
+def test_hosts_page_lists_hosts(auth_client, pve1):
     body = auth_client.get("/system/hosts/").content.decode()
-    assert "node-1" in body and "pve1" in body and "100.64.0.10" in body
+    assert "node-1" in body and "pve1" in body and "192.0.2.10" in body
+    assert 'data-bs-target="#add-host"' in body and 'id="add-host"' in body
+    assert "col-lg-4" not in body
+    assert "mdi-pencil-outline" in body and "mdi-delete-outline" in body and "sort-head" in body
+
+
+def test_hosts_page_sorts_and_remembers(auth_client, pve1):
+    pve1.is_active = False
+    pve1.save()
+    names = lambda sort: re.findall(r"<td class=\"ps-4 text-white\">([^<]+)", auth_client.get("/system/hosts/", {"sort": sort}).content.decode())
+    assert names("name") == sorted(names("name"), key=str.casefold)
+    assert names("status")[-1] == "pve1"
+    assert auth_client.get("/system/hosts/").status_code == 302
+    remembered = auth_client.get("/system/hosts/", follow=True)
+    assert remembered.redirect_chain[-1][0].endswith("sort=status")
+    assert auth_client.get("/system/hosts/", {"sort": "nope"}).url == "/system/hosts/"
 
 
 def test_system_menu_links_hosts(auth_client):
@@ -74,19 +85,22 @@ def test_create_host(auth_client, db):
     assert Host.objects.get(name="nas").slug == "nas"
 
 
-def test_create_duplicate_name_case_insensitive(auth_client, db, node1):
+def test_create_duplicate_name_case_insensitive(auth_client, db):
     response = auth_client.post("/system/hosts/", {"name": "NODE-1", "sort_order": 0})
-    assert response.status_code == 200 and "already exists" in response.content.decode()
+    html = response.content.decode()
+    modal = html[html.index('id="add-host"'):]
+    assert response.status_code == 200 and "already exists" in modal
+    assert "data-open-on-load" in modal[:modal.index(">")]
     assert Host.objects.filter(name__iexact="node-1").count() == 1
 
 
 def test_edit_host(auth_client, pve1):
     response = auth_client.post(
-        f"/system/hosts/{pve1.pk}/edit/", {"name": "pve1", "slug": pve1.slug, "address": "100.64.0.11", "sort_order": 0}
+        f"/system/hosts/{pve1.pk}/edit/", {"name": "pve1", "slug": pve1.slug, "address": "192.0.2.11", "sort_order": 0}
     )
     assert response.status_code == 302
     pve1.refresh_from_db()
-    assert pve1.address == "100.64.0.11" and not pve1.is_active
+    assert pve1.address == "192.0.2.11" and not pve1.is_active
 
 
 def test_delete_host(auth_client, pve1, homelab):
@@ -101,7 +115,7 @@ def test_delete_requires_post(auth_client, pve1):
     assert auth_client.get(f"/system/hosts/{pve1.pk}/delete/").status_code == 405
 
 
-def test_change_form_offers_active_hosts(auth_client, pve1, node1):
+def test_change_form_offers_active_hosts(auth_client, pve1):
     Host.objects.create(name="old-box", is_active=False)
     body = auth_client.get("/changes/new/").content.decode()
     assert 'type="checkbox" class="btn-check" name="host"' in body
@@ -115,7 +129,7 @@ def test_brief_form_keeps_legacy_host(auth_client, brief):
     assert re.search(r'value="legacy-host" id="id_host_\d+" autocomplete="off" checked', body)
 
 
-def test_change_form_saves_chosen_host(auth_client, homelab, node1):
+def test_change_form_saves_chosen_host(auth_client, homelab):
     response = auth_client.post(
         "/changes/new/", {"project": homelab.pk, "entry_date": "2026-12-03", "title": "Docker prune", "host": "node-1"}
     )
@@ -138,7 +152,7 @@ def test_api_requires_auth(client, db):
     assert client.get("/api/v1/hosts/").status_code == 401
 
 
-def test_api_list_and_filters(api, pve1, node1):
+def test_api_list_and_filters(api, pve1):
     Host.objects.create(name="old-box", is_active=False)
     names = lambda **q: {h["name"] for h in api.get("/api/v1/hosts/", q).json()["results"]}  # noqa: E731
     assert names() == {"node-1", "pve1", "old-box"}
@@ -151,7 +165,7 @@ def test_api_list_and_filters(api, pve1, node1):
 def test_api_retrieve_by_id_slug_or_name(api, pve1, ref):
     ref = pve1.pk if ref == "id" else ref
     body = api.get(f"/api/v1/hosts/{ref}/").json()
-    assert body["name"] == "pve1" and body["address"] == "100.64.0.10" and body["usage_count"] == 0
+    assert body["name"] == "pve1" and body["address"] == "192.0.2.10" and body["usage_count"] == 0
 
 
 def test_api_create(api, db):
@@ -161,7 +175,7 @@ def test_api_create(api, db):
     assert Host.objects.get(name="nas").description == "TrueNAS"
 
 
-def test_api_create_duplicate_is_400(api, db, node1):
+def test_api_create_duplicate_is_400(api, db):
     response = api.post("/api/v1/hosts/", {"name": "NODE-1"})
     assert response.status_code == 400 and "name" in response.json()
 
@@ -195,11 +209,11 @@ def test_api_read_only_token_cannot_write(make_token, db):
 # -- MCP ------------------------------------------------------------------------------
 
 
-def test_mcp_list_hosts(mcp, pve1, node1):
+def test_mcp_list_hosts(mcp, pve1):
     Host.objects.create(name="old-box", is_active=False)
     assert {h["name"] for h in tool_data(mcp.call("list_hosts"))["hosts"]} == {"node-1", "pve1"}
     assert "old-box" in {h["name"] for h in tool_data(mcp.call("list_hosts", include_inactive=True))["hosts"]}
-    assert {h["name"] for h in tool_data(mcp.call("list_hosts", q="100.64"))["hosts"]} == {"pve1"}
+    assert {h["name"] for h in tool_data(mcp.call("list_hosts", q="192.0.2"))["hosts"]} == {"pve1"}
 
 
 def test_mcp_upsert_creates(mcp, db):
@@ -222,7 +236,7 @@ def test_mcp_upsert_renames_by_ref(mcp, pve1, homelab):
     assert brief.host == "pve-main"
 
 
-def test_mcp_upsert_errors(mcp, pve1, node1):
+def test_mcp_upsert_errors(mcp, pve1):
     assert "Give `host`" in tool_error_text(mcp.call("upsert_host", address="x"))
     assert "Unknown host" in tool_error_text(mcp.call("upsert_host", host="nope", name="x"))
     assert "already exists" in tool_error_text(mcp.call("upsert_host", host="pve1", name="node-1"))

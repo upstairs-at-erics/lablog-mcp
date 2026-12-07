@@ -1,0 +1,22 @@
+{% load lablog %}
+<div id="brief-prompts" class="mb-1">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-file-earmark-code me-1"></i> Prompts</h2>
+    {% if user.is_authenticated %}
+      <a class="btn btn-sm btn-outline-light" href="{% url 'prompt_create' %}?brief={{ brief.slug }}"><i class="bi bi-plus-lg"></i> Add prompt</a>
+    {% endif %}
+  </div>
+  <div id="brief-prompt-cards" data-live-part>
+  {% for prompt in prompts %}
+    {% if prompt.latest %}
+      {% url 'prompt_raw' prompt.ref as raw_url %}
+      {% url 'prompt_version_rendered' prompt.ref prompt.latest.number as rendered_url %}
+      {% include "changelog/_prompt_text.html" with box_id=prompt.ref text=prompt.latest.text raw_url=raw_url rendered_url=rendered_url show_meta=1 stay=1 status_key=prompt.status version_number=prompt.latest.number %}
+    {% endif %}
+  {% empty %}
+    <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm">
+      <div class="card-body px-4 py-3"><p class="small text-body-secondary mb-0">No prompts yet.</p></div>
+    </div>
+  {% endfor %}
+  </div>
+</div>

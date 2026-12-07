@@ -38,9 +38,9 @@ def changes_csv(tmp_path):
     with open(path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["Date", "Project / Category", "Description", "Guest", "Host", "Service", "Source"])
-        writer.writerow(["03/11/2026", "Homelab / Backups", "Added restic job for NAS", "lxc-110", "pve1", "restic", "operator"])
-        writer.writerow(["2026-11-04", "Demo App", "Bumped Grafana to 11", "", "node-1", "grafana", "ops-bot"])
-        writer.writerow(["5 Nov 2026", "Garden - Irrigation", "Valve schedule changed", "", "esp-01", "esphome", "ops-bot"])
+        writer.writerow(["03/11/2026", "Homelab / Backups", "Added restic job for NAS", "lxc-110", "pve1", "restic", "Mark"])
+        writer.writerow(["2026-11-04", "Active-Lab", "Bumped Grafana to 11", "", "node-1", "grafana", "mini lab bot"])
+        writer.writerow(["5 Nov 2026", "Garden - Irrigation", "Valve schedule changed", "", "esp-01", "esphome", "DocBot"])
     return path
 
 
@@ -52,8 +52,8 @@ def briefs_csv(tmp_path):
         writer.writerow(["ID", "Brief", "App", "Status", "Priority", "Details", "Reason", "Host"])
         writer.writerow(["B-1", "Move Immich to NVMe", "Homelab", "In Progress", "High", "Faster thumbnails", "", "pve1"])
         writer.writerow(["B-2", "Self-host Nextcloud", "Homelab", "Rejected", "Low", "Too heavy", "Syncthing does the job", ""])
-        writer.writerow(["B-3", "Price alerts", "Demo App", "Backlog", "P0", "", "", ""])
-        writer.writerow(["B-4", "Old idea", "Demo App", "won't do", "", "", "", ""])
+        writer.writerow(["B-3", "Price alerts", "Active-Shelf", "Backlog", "P0", "", "", ""])
+        writer.writerow(["B-4", "Old idea", "Active-Shelf", "won't do", "", "", "", ""])
     return path
 
 
@@ -145,7 +145,7 @@ def test_changes_csv_import_and_rerun(db, changes_csv):
     assert restic.entry_date.isoformat() == "2026-11-03" and restic.guest == "lxc-110" and restic.host == "pve1"
     assert restic.title == "Added restic job for NAS" and restic.external_ref.startswith("changes-csv:")
     grafana = ChangeEntry.objects.get(service="grafana")
-    assert grafana.project.slug == "demo-app" and grafana.category is None and grafana.source == "ops-bot"
+    assert grafana.project.slug == "active-lab" and grafana.category is None and grafana.source == "mini lab bot"
     valve = ChangeEntry.objects.get(service="esphome")
     assert valve.project.name == "Garden" and valve.category.name == "Irrigation"
 
@@ -171,7 +171,7 @@ def test_briefs_csv_import_and_rerun(db, briefs_csv):
     nextcloud = Brief.objects.get(external_ref="briefs-csv:id:B-2")
     assert nextcloud.status == "rejected" and nextcloud.rejection_reason == "Syncthing does the job"
     alerts = Brief.objects.get(external_ref="briefs-csv:id:B-3")
-    assert alerts.status == "queued" and alerts.priority == "urgent" and alerts.project.slug == "demo-app"
+    assert alerts.status == "queued" and alerts.priority == "urgent" and alerts.project.slug == "active-shelf"
     old = Brief.objects.get(external_ref="briefs-csv:id:B-4")
     assert old.status == "rejected" and old.rejection_reason
     assert "brief" in output
@@ -189,17 +189,17 @@ def sheet_briefs_csv(tmp_path):
     with open(path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(["Brief", "Project", "Status", "Priority", "Rationale", "Rejected reason", "Source bot", "Date added", "Date done"])
-        writer.writerow(["Wire up Uptime Kuma", "Homelab", "pending", "High", "Know before users do", "", "ops-bot", "2026-10-01", ""])
-        writer.writerow(["Try Talos", "Homelab", "later", "Low", "Curiosity", "", "ops-bot", "02/10/2026", ""])
-        writer.writerow(["Move backups to B2", "Homelab", "done", "Medium", "Off-site copy", "", "ops-bot", "2026-09-01", "15/09/2026"])
-        writer.writerow(["Run Kubernetes", "Homelab", "rejected", "Low", "Learning", "Too much overhead for a Pi", "operator", "2026-08-01", ""])
+        writer.writerow(["Wire up Uptime Kuma", "Homelab", "pending", "High", "Know before users do", "", "mini lab bot", "2026-10-01", ""])
+        writer.writerow(["Try Talos", "Homelab", "later", "Low", "Curiosity", "", "DocBot", "02/10/2026", ""])
+        writer.writerow(["Move backups to B2", "Homelab", "done", "Medium", "Off-site copy", "", "DocBot", "2026-09-01", "15/09/2026"])
+        writer.writerow(["Run Kubernetes", "Homelab", "rejected", "Low", "Learning", "Too much overhead for a Pi", "Mark", "2026-08-01", ""])
     return path
 
 
 def test_sheet_brief_aliases_and_statuses(db, sheet_briefs_csv):
     run(briefs_csv=str(sheet_briefs_csv))
     kuma = Brief.objects.get(title="Wire up Uptime Kuma")
-    assert kuma.status == "queued" and kuma.rationale == "Know before users do" and kuma.source == "ops-bot"
+    assert kuma.status == "queued" and kuma.rationale == "Know before users do" and kuma.source == "mini lab bot"
     assert kuma.description == "" and kuma.completed_at is None
     assert timezone.localtime(kuma.created_at).date().isoformat() == "2026-10-01"
 
@@ -240,10 +240,10 @@ def test_status_mapping_for_sheet_values():
 def test_changes_csv_keeps_escaped_quotes_and_commas(db, tmp_path):
     # >4 KB of unquoted rows first: csv.Sniffer only saw those, guessed doublequote=False and shifted columns.
     header = "Date,Project / Category,Description,Guest,Host,Service,Source\r\n"
-    plain = "".join(f"2026-10-{i % 28 + 1:02d},Homelab,Routine patching round {i},,pve1,apt,operator\r\n" for i in range(80))
+    plain = "".join(f"2026-10-{i % 28 + 1:02d},Homelab,Routine patching round {i},,pve1,apt,Mark\r\n" for i in range(80))
     quoted = (
-        '2026-11-25,Homelab / Storage,"Fitted 2.5"" SATA bay, moved scratch disk, re-ran fstab",,node-1,storage,operator\r\n'
-        '2026-11-26,Homelab / Storage,"Swapped the 3.5"" drive, then ""tested"" it",,nas,zfs,ops-bot\r\n'
+        '2026-11-25,Homelab / Storage,"Fitted 2.5"" SATA bay, moved scratch disk, re-ran fstab",,node-1,storage,Mark\r\n'
+        '2026-11-26,Homelab / Storage,"Swapped the 3.5"" drive, then ""tested"" it",,nas,zfs,DocBot\r\n'
     )
     assert len(header + plain) > 4096
     path = tmp_path / "quoted.csv"
@@ -253,11 +253,11 @@ def test_changes_csv_keeps_escaped_quotes_and_commas(db, tmp_path):
     assert ChangeEntry.objects.filter(host="pve1").count() == 80
     bay = ChangeEntry.objects.get(host="node-1")
     assert bay.title == 'Fitted 2.5" SATA bay, moved scratch disk, re-ran fstab'
-    assert bay.service == "storage" and bay.source == "operator" and bay.guest == ""
+    assert bay.service == "storage" and bay.source == "Mark" and bay.guest == ""
     assert bay.category.name == "Storage" and bay.entry_date.isoformat() == "2026-11-25"
     drive = ChangeEntry.objects.get(host="nas")
     assert drive.title == 'Swapped the 3.5" drive, then "tested" it'
-    assert drive.service == "zfs" and drive.source == "ops-bot"
+    assert drive.service == "zfs" and drive.source == "DocBot"
 
 
 def test_briefs_csv_keeps_escaped_quotes_and_commas(db, tmp_path):
@@ -265,7 +265,7 @@ def test_briefs_csv_keeps_escaped_quotes_and_commas(db, tmp_path):
     path.write_bytes(
         (
             'Brief,Project,Status,Priority,Rationale,Source bot\r\n'
-            '"Add 2.5"" SATA bay, for scratch",Homelab,pending,High,"Faster, cheaper ""scratch"" space",ops-bot\r\n'
+            '"Add 2.5"" SATA bay, for scratch",Homelab,pending,High,"Faster, cheaper ""scratch"" space",mini lab bot\r\n'
         ).encode("utf-8")
     )
     run(briefs_csv=str(path))
@@ -273,7 +273,7 @@ def test_briefs_csv_keeps_escaped_quotes_and_commas(db, tmp_path):
     brief = Brief.objects.get()
     assert brief.title == 'Add 2.5" SATA bay, for scratch'
     assert brief.rationale == 'Faster, cheaper "scratch" space'
-    assert brief.status == "queued" and brief.priority == "high" and brief.source == "ops-bot"
+    assert brief.status == "queued" and brief.priority == "high" and brief.source == "mini lab bot"
 
 
 def test_semicolon_delimited_csv_still_reads(db, tmp_path):

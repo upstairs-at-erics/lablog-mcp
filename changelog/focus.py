@@ -1,5 +1,5 @@
 """
-Global Project Focus: the navbar switcher scopes the Changelog and Briefs pages to one project (or All
+Global Project Focus: the navbar switcher scopes the Changelog, Briefs, Milestones and Logger pages to one project (or All
 Projects). The choice lives in the session, so it lasts as long as the 30-day cookie and survives login and
 logout. The REST API and MCP never read it; they stay stateless with explicit `project` filters.
 """
@@ -9,11 +9,11 @@ from urllib.parse import urlsplit
 from django.contrib.auth.views import LogoutView
 from django.http import Http404, QueryDict
 from django.shortcuts import redirect
-from django.urls import Resolver404, resolve
+from django.urls import Resolver404, resolve, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods
 
-from changelog.models import Brief, ChangeEntry, Project
+from changelog.models import Brief, ChangeEntry, LogSpace, Milestone, Project
 from changelog.services.lookups import project_by_slug_or_ref
 
 FOCUS_SESSION_KEY = "focused_project"
@@ -46,10 +46,12 @@ def set_focus(request, project):
         request.session[FOCUS_SESSION_KEY] = project.slug
     request._focused_project = project
     for key in [k for k in request.session.keys() if k.startswith(FILTERS_SESSION_PREFIX)]:
-        saved = dict(request.session[key])
-        if "category" in saved and not _category_fits(project, saved["category"]):
-            del saved["category"]
-            request.session[key] = saved
+        saved = request.session[key]
+        if not isinstance(saved, dict) or "category" not in saved or _category_fits(project, saved["category"]):
+            continue
+        saved = dict(saved)
+        del saved["category"]
+        request.session[key] = saved
 
 
 def _next_url(request, project):
@@ -72,6 +74,14 @@ def _next_url(request, project):
         brief = Brief.objects.filter(slug=kwargs.get("slug")).first()
         if project and brief and brief.project_id != project.pk:
             return "/briefs/"
+    elif name in ("milestone_detail", "milestone_edit"):
+        milestone = Milestone.objects.filter(pk=kwargs.get("pk")).first()
+        if project and milestone and milestone.project_id != project.pk:
+            return "/milestones/"
+    elif name in ("log_view", "log_space_edit"):
+        space = LogSpace.objects.filter(slug=kwargs.get("slug")).first()
+        if project and space and space.project_id != project.pk:
+            return reverse("log_setup")
     elif name in ("project_changelog", "focus"):
         return "/"
     query = QueryDict(parts.query, mutable=True)

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}{{ space.name }} setup · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  <a href="{% url 'log_setup' %}" class="small text-body-secondary text-decoration-none"><i class="bi bi-arrow-left me-1"></i>Log spaces</a>
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mt-2 mb-4">
+    <div>
+      <h1 class="h3 fw-bold text-white mb-1">{% ref_badge space %} {{ space.name }}</h1>
+      <div class="small text-body-secondary">
+        {% color_badge space.project %} slug <code class="fs-6">{{ space.slug }}</code> ·
+        {% if count is None %}entries unknown{% else %}{{ count }} entr{{ count|pluralize:"y,ies" }}{% endif %} ·
+        {% if space.is_active %}<span class="text-success">accepting entries</span>{% else %}<span class="text-warning">disabled</span>{% endif %}
+      </div>
+    </div>
+    <a class="btn btn-info" href="{% url 'log_view' space.slug %}"><i class="bi bi-terminal me-1"></i> Open live log</a>
+  </div>
+
+  {% if redis_error %}
+    <div class="alert alert-warning bg-warning-subtle border-warning-subtle rounded-4" role="alert"><i class="bi bi-exclamation-triangle-fill me-1"></i> {{ redis_error }}</div>
+  {% endif %}
+
+  <div class="row g-4">
+    <div class="col-lg-7">
+      <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-code-slash me-1"></i> Send logs</h2></div>
+        <div class="card-body p-4 small">
+          <label class="text-body-secondary mb-1" for="ingest-url">Webhook (POST JSON)</label>
+          <div class="input-group input-group-sm mb-2">
+            <input class="form-control font-monospace" id="ingest-url" value="{{ ingest_url }}" readonly>
+            <button class="btn btn-outline-light" type="button" data-copy-target="#ingest-url"><i class="bi bi-clipboard"></i></button>
+          </div>
+          <div class="text-body-secondary mb-3">
+            Also at <code>{{ api_ingest_url }}</code>. Batch up to 500 entries at <code>{{ batch_url }}</code> (2 MB max).
+            No auth header: the slug in the URL is the only key, so treat the URL like a password.
+            Send <code>Content-Type: application/json</code>. Fields: <code>log</code> (required),
+            <code>date</code> (ISO-8601, default now), <code>severity</code> (<code>debug</code>, <code>info</code>, <code>success</code>, <code>warning</code>,
+            <code>error</code>, <code>critical</code>; default <code>info</code>), <code>appname</code>, <code>function</code>, <code>subfunction</code>.
+            Replies <code>201</code> with the stream <code>id</code>.
+          </div>
+          {% for example in examples %}
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="fw-semibold text-white">{{ example.label }}</span>
+              <button class="btn btn-sm btn-outline-light" type="button" data-copy-target="#example-{{ example.key }}"><i class="bi bi-clipboard"></i> Copy</button>
+            </div>
+            <pre class="snippet text-light mb-3" id="example-{{ example.key }}">{{ example.code }}</pre>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-5">
+      <form method="post" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
+        {% csrf_token %}
+        <div class="card-header bg-transparent border-secondary-subtle py-3 px-4"><h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-pencil me-1"></i> Settings</h2></div>
+        <div class="card-body p-4">
+          {% if form.non_field_errors %}<div class="alert alert-danger py-2 small">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
+          <div class="mb-3" id="slug-field">
+            <label class="form-label small text-body-secondary" for="{{ form.slug.id_for_label }}">Slug <i class="bi bi-lock-fill ms-1" title="Read-only"></i></label>
+            <div class="input-group">
+              {{ form.slug }}
+              <button class="btn btn-outline-light" type="button" data-copy-text="{{ space.slug }}"><i class="bi bi-clipboard"></i> Copy</button>
+            </div>
+            <div class="form-text">{{ form.slug.help_text }}</div>
+          </div>
+          <div class="mb-3">{% include "changelog/_field.html" with field=form.project %}</div>
+          <div class="mb-3">{% include "changelog/_field.html" with field=form.name %}</div>
+          <div class="mb-3">{% include "changelog/_field.html" with field=form.default_appname %}</div>
+          <div class="mb-3">{% include "changelog/_field.html" with field=form.description %}</div>
+          <div class="mb-1">{% include "changelog/_field.html" with field=form.is_active %}</div>
+        </div>
+        <div class="card-footer bg-transparent border-secondary-subtle d-flex justify-content-end gap-2 p-3">
+          <button class="btn btn-info" type="submit"><i class="bi bi-check-lg me-1"></i> Save</button>
+        </div>
+      </form>
+
+      <div class="card bg-body-tertiary border-danger-subtle rounded-4 shadow-sm">
+        <div class="card-header bg-transparent border-danger-subtle py-3 px-4"><h2 class="h6 fw-bold text-danger mb-0"><i class="bi bi-exclamation-octagon me-1"></i> Maintenance</h2></div>
+        <div class="card-body p-4 d-flex flex-wrap gap-2">
+          <form method="post" action="{% url 'log_space_trim' space.slug %}">
+            {% csrf_token %}<button class="btn btn-sm btn-outline-light" type="submit"><i class="bi bi-scissors me-1"></i> Trim expired entries</button>
+          </form>
+          <form method="post" action="{% url 'log_space_clear' space.slug %}" data-confirm="Delete every entry in {{ space.name }}? This cannot be undone.">
+            {% csrf_token %}<button class="btn btn-sm btn-outline-warning" type="submit"><i class="bi bi-eraser me-1"></i> Clear all entries</button>
+          </form>
+          <form method="post" action="{% url 'log_space_delete' space.slug %}" data-confirm="Delete the log space {{ space.name }} and all its entries?">
+            {% csrf_token %}<button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-trash me-1"></i> Delete log space</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

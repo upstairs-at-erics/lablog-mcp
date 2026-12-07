@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% load lablog bootstrap_icons %}
+{% block title %}Log spaces · Logger · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5">
+  {% include "partials/page_header.html" with icon="bi-terminal" title="Logger" subtitle="Each log space is one Redis Stream that scripts post JSON to at /hooks/logs/<slug>/. Open one to watch it live." %}
+
+  {% if redis_error %}
+    <div class="alert alert-warning bg-warning-subtle border-warning-subtle rounded-4" role="alert"><i class="bi bi-exclamation-triangle-fill me-1"></i> {{ redis_error }}</div>
+  {% endif %}
+
+  <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm" id="log-space-list">
+    <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-list-ul me-1"></i> Log spaces · {% if project %}{{ project.name }}{% else %}All projects{% endif %}</h2>
+      <button class="btn btn-sm btn-info" type="button" data-bs-toggle="modal" data-bs-target="#add-log-space"><i class="bi bi-plus-lg me-1"></i> Add Log Space</button>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped align-middle mb-0">
+        <thead>
+          <tr class="small text-body-secondary">
+            <th class="ps-4 fw-normal" aria-sort="{% if sort == 'name' %}ascending{% elif sort == '-name' %}descending{% else %}none{% endif %}"><a class="sort-head text-decoration-none {% if sort == 'name' or sort == '-name' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.name }}">Name <i class="bi {{ sort_icon.name }}"></i></a></th>
+            <th class="fw-normal">Slug</th>
+            {% if not project %}<th class="fw-normal" aria-sort="{% if sort == 'project' %}ascending{% elif sort == '-project' %}descending{% else %}none{% endif %}"><a class="sort-head text-decoration-none {% if sort == 'project' or sort == '-project' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.project }}">Project <i class="bi {{ sort_icon.project }}"></i></a></th>{% endif %}
+            <th class="fw-normal" aria-sort="{% if sort == 'entries' %}ascending{% elif sort == '-entries' %}descending{% else %}none{% endif %}"><a class="sort-head text-decoration-none {% if sort == 'entries' or sort == '-entries' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.entries }}">Entries <i class="bi {{ sort_icon.entries }}"></i></a></th>
+            <th class="fw-normal" aria-sort="{% if sort == 'status' %}ascending{% elif sort == '-status' %}descending{% else %}none{% endif %}"><a class="sort-head text-decoration-none {% if sort == 'status' or sort == '-status' %}text-info{% else %}text-body-secondary{% endif %}" href="{{ sort_href.status }}">Status <i class="bi {{ sort_icon.status }}"></i></a></th>
+            <th class="fw-normal">Severities</th><th class="pe-4"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in spaces %}
+            <tr>
+              <td class="ps-4"><a class="text-white" href="{% url 'log_view' item.space.slug %}">{{ item.space.name }}</a> {% ref_badge item.space %}</td>
+              <td><code>{{ item.space.slug }}</code></td>
+              {% if not project %}<td>{% color_badge item.space.project %}</td>{% endif %}
+              <td class="small">{% if item.count is None %}<span class="text-body-secondary">?</span>{% else %}{{ item.count }}{% endif %}{% if item.open_failures %}<span class="badge text-bg-warning ms-1" title="Unresolved warnings, errors and criticals">{{ item.open_failures }} open</span>{% endif %}</td>
+              <td>{% if item.space.is_active %}<span class="badge text-bg-success">Active</span>{% else %}<span class="badge text-bg-warning">Disabled</span>{% endif %}</td>
+              <td class="small text-nowrap" data-severities="{{ item.space.slug }}">
+                {% for severity, count in item.severities %}{% severity_metric severity count %}{% empty %}{% if item.count is None %}<span class="text-body-secondary">?</span>{% else %}<span class="text-body-secondary">—</span>{% endif %}{% endfor %}
+              </td>
+              <td class="pe-4 text-end text-nowrap">
+                <button class="icon-bare text-warning p-0 border-0 bg-transparent mx-1" type="button" data-bs-toggle="modal" data-bs-target="#edit-log-{{ item.space.slug }}" title="Edit log space" aria-label="Edit {{ item.space.name }}">{% md_icon "pencil-outline" size="1.4em" %}</button>
+                <button class="icon-bare text-success p-0 border-0 bg-transparent mx-1" type="button" data-bs-toggle="modal" data-bs-target="#describe-log-{{ item.space.slug }}" title="Description" aria-label="Description of {{ item.space.name }}">{% md_icon "eye-outline" size="1.4em" %}</button>
+                <a class="icon-bare text-info p-0 border-0 bg-transparent mx-1" href="{% url 'log_space_edit' item.space.slug %}" title="Setup &amp; examples" aria-label="Setup and examples for {{ item.space.name }}">{% md_icon "code-tags" size="1.4em" %}</a>
+                <form method="post" action="{% url 'log_space_toggle' item.space.slug %}" class="d-inline">
+                  {% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+                  <button class="icon-bare {% if item.space.is_active %}text-warning{% else %}text-success{% endif %} p-0 border-0 bg-transparent mx-1" title="{% if item.space.is_active %}Disable{% else %}Enable{% endif %}" aria-label="{% if item.space.is_active %}Disable{% else %}Enable{% endif %} {{ item.space.name }}">{% if item.space.is_active %}{% md_icon "pause-circle-outline" size="1.4em" %}{% else %}{% md_icon "play-circle-outline" size="1.4em" %}{% endif %}</button>
+                </form>
+                {% if item.count == 0 %}
+                <form method="post" action="{% url 'log_space_delete' item.space.slug %}" class="d-inline" data-confirm="Delete the log space {{ item.space.name }}?">
+                  {% csrf_token %}<input type="hidden" name="empty_only" value="1">
+                  <button class="icon-bare text-danger p-0 border-0 bg-transparent mx-1" title="Delete log space" aria-label="Delete {{ item.space.name }}">{% md_icon "delete-outline" size="1.4em" %}</button>
+                </form>
+                {% else %}
+                <button class="icon-bare text-body-secondary p-0 border-0 bg-transparent mx-1" type="button" disabled title="{% if item.count is None %}Entry count is unknown, so this log cannot be deleted{% else %}Delete is available when this log has no entries{% endif %}" aria-label="Delete {{ item.space.name }} unavailable">{% md_icon "delete-outline" size="1.4em" %}</button>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="{% if project %}6{% else %}7{% endif %}" class="text-center small text-body-secondary py-4">No log spaces yet. Add one to give a script somewhere to log.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="add-log-space" tabindex="-1" aria-labelledby="add-log-space-title" aria-hidden="true"{% if open_modal %} data-open-on-load{% endif %}>
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form method="post" class="modal-content bg-body-tertiary border-secondary-subtle rounded-4" novalidate>
+      {% csrf_token %}
+      <div class="modal-header border-secondary-subtle">
+        <h2 class="modal-title h6 fw-bold text-white" id="add-log-space-title"><i class="bi bi-plus-circle me-1"></i> Add Log Space</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        {% if form.errors %}<div class="alert alert-danger py-2 small" id="add-log-space-errors">Could not create that log space; fix the fields below.{% for e in form.non_field_errors %}<br>{{ e }}{% endfor %}</div>{% endif %}
+        <div class="mb-3">{% include "changelog/_field.html" with field=form.project %}</div>
+        <div class="mb-3">{% include "changelog/_field.html" with field=form.name %}</div>
+        <div class="mb-3">{% include "changelog/_field.html" with field=form.slug %}</div>
+        <div class="mb-3">{% include "changelog/_field.html" with field=form.default_appname %}</div>
+        <div class="mb-3">{% include "changelog/_field.html" with field=form.description %}</div>
+        <div class="mb-0">{% include "changelog/_field.html" with field=form.is_active %}</div>
+      </div>
+      <div class="modal-footer border-secondary-subtle">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-info" type="submit"><i class="bi bi-plus-lg me-1"></i> Create log space</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% for item in spaces %}
+<div class="modal fade" id="edit-log-{{ item.space.slug }}" tabindex="-1" aria-labelledby="edit-log-{{ item.space.slug }}-title" aria-hidden="true"{% if open_edit == item.space.slug %} data-open-on-load{% endif %}>
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form method="post" class="modal-content bg-body-tertiary border-secondary-subtle rounded-4" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="edit_slug" value="{{ item.space.slug }}">
+      <div class="modal-header border-secondary-subtle">
+        <h2 class="modal-title h6 fw-bold text-white" id="edit-log-{{ item.space.slug }}-title"><i class="bi bi-pencil me-1"></i> Edit {{ item.space.name }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        {% if item.form.errors %}<div class="alert alert-danger py-2 small">Could not save that log space; fix the fields below.{% for e in item.form.non_field_errors %}<br>{{ e }}{% endfor %}</div>{% endif %}
+        <div class="mb-3">{% include "changelog/_field.html" with field=item.form.project %}</div>
+        <div class="mb-3">{% include "changelog/_field.html" with field=item.form.name %}</div>
+        <div class="mb-3">{% include "changelog/_field.html" with field=item.form.slug %}</div>
+        <div class="mb-3">{% include "changelog/_field.html" with field=item.form.default_appname %}</div>
+        <div class="mb-3">{% include "changelog/_field.html" with field=item.form.description %}</div>
+        <div class="mb-0">{% include "changelog/_field.html" with field=item.form.is_active %}</div>
+      </div>
+      <div class="modal-footer border-secondary-subtle">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-info" type="submit"><i class="bi bi-check-lg me-1"></i> Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="describe-log-{{ item.space.slug }}" tabindex="-1" aria-labelledby="describe-log-{{ item.space.slug }}-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="post" class="modal-content bg-body-tertiary border-secondary-subtle rounded-4">
+      {% csrf_token %}
+      <input type="hidden" name="describe_slug" value="{{ item.space.slug }}">
+      <div class="modal-header border-secondary-subtle">
+        <h2 class="modal-title h6 fw-bold text-white" id="describe-log-{{ item.space.slug }}-title"><i class="bi bi-eye me-1"></i> {{ item.space.name }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label small text-body-secondary" for="describe-{{ item.space.slug }}">Description</label>
+        <textarea class="form-control" id="describe-{{ item.space.slug }}" name="description" rows="5">{{ item.space.description }}</textarea>
+      </div>
+      <div class="modal-footer border-secondary-subtle">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-info" type="submit"><i class="bi bi-check-lg me-1"></i> Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  (function () {
+    const add = document.getElementById("add-log-space");
+    if (add && (add.hasAttribute("data-open-on-load") || window.location.hash === "#new")) {
+      bootstrap.Modal.getOrCreateInstance(add).show();
+    }
+    document.querySelectorAll(".modal[data-open-on-load]").forEach((modal) => {
+      if (modal !== add) bootstrap.Modal.getOrCreateInstance(modal).show();
+    });
+  })();
+</script>
+{% endblock %}

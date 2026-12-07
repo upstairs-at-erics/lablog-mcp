@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% load lablog %}
+{% block title %}{% if creating %}New prompt{% else %}Edit {{ prompt.ref }}{% endif %} · LabLog{% endblock %}
+{% block content %}
+<div class="container py-5" style="max-width: 900px;">
+  <h1 class="h3 fw-bold text-white mb-3">{% if creating %}New prompt{% else %}Edit {{ prompt.ref }}{% endif %}</h1>
+  {% if brief %}<p class="small text-body-secondary">On {{ brief.ref }} {{ brief.title }}</p>{% endif %}
+  <form method="post" class="card bg-body-tertiary border-secondary-subtle rounded-4">
+    <div class="card-body">
+      {% csrf_token %}
+      {% if brief %}<input type="hidden" name="brief" value="{{ brief.slug }}">{% endif %}
+      {% if form.non_field_errors %}<div class="alert alert-danger py-2 small">{{ form.non_field_errors }}</div>{% endif %}
+      {% include "changelog/_field.html" with field=form.title %}
+      {% include "changelog/_field.html" with field=form.target %}
+      {% include "changelog/_field.html" with field=form.target_path %}
+      {% if creating %}
+        {% include "changelog/_field.html" with field=form.source %}
+        {% include "changelog/_field.html" with field=form.text %}
+        {% include "changelog/_field.html" with field=form.change_summary %}
+        {% include "changelog/_field.html" with field=form.author %}
+        {% include "changelog/_field.html" with field=form.status %}
+      {% endif %}
+      <button class="btn btn-info" type="submit">Save</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

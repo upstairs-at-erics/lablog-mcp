@@ -1,4 +1,4 @@
-"""Starter project and Homelab categories. Used by the seed data migration and `manage.py seed_lablog`."""
+"""Starter projects and Homelab categories. Used by the seed data migration and `manage.py seed_lablog`."""
 
 STARTER_PROJECTS = [
     ("Homelab", "homelab", "#3b82f6"),
@@ -14,10 +14,9 @@ HOMELAB_CATEGORIES = [
     ("Apps & Docker", "apps-docker", "#06b6d4"),
 ]
 
-# Fresh installs start with empty host/service lookups; `manage.py seed_demo` adds sample inventory.
-STARTER_HOSTS = []
-
-STARTER_SERVICES = []
+STARTER_HOSTS = [
+    ("node-1", "node-1", "Example hypervisor. Replace it with your own hosts."),
+]
 
 
 def seed_hosts(host_model):
@@ -29,6 +28,11 @@ def seed_hosts(host_model):
         )
         made += created
     return made
+
+
+STARTER_SERVICES = [
+    ("lablog-app", "lablog-app", "This changelog app.", "node-1"),
+]
 
 
 def seed_services(service_model, host_model):

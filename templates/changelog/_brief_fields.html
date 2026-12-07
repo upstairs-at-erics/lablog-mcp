@@ -1,13 +1,32 @@
+{% load lablog %}
 {% comment %}part="main" (everything above the tags), part="tags" (hosts, guests, service) or neither for the whole form; with a part, the page renders source itself.{% endcomment %}
 {% if part != "tags" %}
 {% if form.non_field_errors %}<div class="alert alert-danger py-2 small">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
 <div class="row g-3{% if not part %} mb-3{% endif %}">
-  <div class="col-md-4">{% include "changelog/_field.html" with field=form.project %}</div>
-  <div class="col-md-4">{% include "changelog/_field.html" with field=form.status %}</div>
-  <div class="col-md-4">{% include "changelog/_field.html" with field=form.priority %}</div>
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.project live=live_fields %}</div>
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.status live=live_fields %}</div>
+  <div class="col-md-4">{% include "changelog/_field.html" with field=form.priority live=live_fields %}</div>
   <div class="col-12">{% include "changelog/_field.html" with field=form.title %}</div>
-  <div class="col-12">{% include "changelog/_field.html" with field=form.description %}</div>
-  <div class="col-12">{% include "changelog/_field.html" with field=form.rationale %}</div>
+  <div class="col-12">
+    {% if description_modal %}
+    {% include "changelog/_markdown_section.html" with field=form.rationale title="Rationale" modal_id="rationale-modal" panel_id="brief-rationale-body" preview_id="rationale-preview" storage_key="lablog_brief_rationale_open" empty="No rationale." default_open=1 %}
+    {% else %}
+    {% include "changelog/_field.html" with field=form.rationale label_class="h6 fw-bold text-white mb-2" %}
+    <div id="rationale-preview" class="markdown-body border border-secondary-subtle rounded-3 p-3 mt-2" aria-live="polite">
+      {% if form.rationale.value %}{{ form.rationale.value|markdown }}{% else %}<span class="text-body-secondary">Markdown preview</span>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+  <div class="col-12">
+    {% if description_modal %}
+    {% include "changelog/_markdown_section.html" with field=form.description title="Description" modal_id="description-modal" panel_id="brief-description" preview_id="description-preview" storage_key="lablog_brief_description_open" empty="No description." %}
+    {% else %}
+    {% include "changelog/_field.html" with field=form.description label_class="h6 fw-bold text-white mb-2" %}
+    <div id="description-preview" class="markdown-body border border-secondary-subtle rounded-3 p-3 mt-2" aria-live="polite">
+      {% if form.description.value %}{{ form.description.value|markdown }}{% else %}<span class="text-body-secondary">Markdown preview</span>{% endif %}
+    </div>
+    {% endif %}
+  </div>
   <div class="col-12" id="rejection-wrap">{% include "changelog/_field.html" with field=form.rejection_reason %}</div>
 </div>
 {% endif %}

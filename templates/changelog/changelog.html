@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 {% load lablog %}
 {% block title %}Changelog ({% if project %}{{ project.name }}{% else %}All{% endif %}) · LabLog{% endblock %}
+{% block extra_head %}
+<style>
+  .gh-day { font-size: .75rem; letter-spacing: .04em; text-transform: uppercase; color: var(--bs-secondary-color); margin: 1.75rem 0 .25rem; }
+  .gh-log { list-style: none; margin: 0; padding: 0; }
+  .gh-entry { padding: .9rem 0 1rem; border-bottom: 1px solid var(--bs-border-color); }
+  .gh-entry h3 { font-size: 1rem; }
+  .gh-entry h3 a { color: var(--bs-body-color); }
+  .gh-entry h3 a:hover { color: var(--bs-info); }
+  .gh-body { max-width: 46rem; }
+  .gh-body > :last-child { margin-bottom: 0; }
+</style>
+{% endblock %}
 {% block content %}
 <div class="container py-5">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
@@ -11,9 +23,19 @@
     {% else %}
       {% include "partials/page_header.html" with icon="bi-clock-history" title="Changelog (All)" subtitle="Every change across the homelab and projects." margin="mb-0" %}
     {% endif %}
-    {% if user.is_authenticated %}
-      <a class="btn btn-info" href="{% url 'change_create' %}"><i class="bi bi-plus-lg me-1"></i> Log Change</a>
-    {% endif %}
+    <div class="d-flex align-items-center gap-2">
+      <form method="get" id="change-layout" class="pill-select d-flex gap-1">
+        {% for key, value in filters.items %}{% if value %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
+        {% if sort != "newest" %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+        <input type="radio" class="btn-check" name="layout" id="filter-layout-compact" value="compact" autocomplete="off"{% if layout != "standard" %} checked{% endif %} onchange="this.form.requestSubmit()">
+        <label class="btn btn-outline-secondary rounded-pill" for="filter-layout-compact">Compact</label>
+        <input type="radio" class="btn-check" name="layout" id="filter-layout-standard" value="standard" autocomplete="off"{% if layout == "standard" %} checked{% endif %} onchange="this.form.requestSubmit()">
+        <label class="btn btn-outline-secondary rounded-pill" for="filter-layout-standard">Standard</label>
+      </form>
+      {% if user.is_authenticated %}
+        <a class="btn btn-info" href="{% url 'change_create' %}"><i class="bi bi-plus-lg me-1"></i> Log Change</a>
+      {% endif %}
+    </div>
   </div>
 
   <form method="get" class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm mb-4">
@@ -70,6 +92,7 @@
         </div>
         <div class="d-flex gap-2">
           {% if customised %}<a class="btn btn-sm btn-outline-secondary" href="?reset=1" title="Clear and forget the saved filters">Clear</a>{% endif %}
+          {% if layout == "standard" %}<input type="hidden" name="layout" value="standard">{% endif %}
           <button class="btn btn-sm btn-outline-light" type="submit"><i class="bi bi-funnel me-1"></i> Filter</button>
         </div>
       </div>
@@ -78,6 +101,35 @@
 
   {% live_marker "changes" %}
   <div id="change-list" data-live-part>
+  {% if layout == "standard" %}
+    {% for day, entries in groups %}
+      <h2 class="gh-day">{{ day|date:"l, j F Y" }}</h2>
+      <ul class="gh-log">
+        {% for entry in entries %}
+          <li class="gh-entry" data-entry="{{ entry.pk }}-{{ entry.updated_at|date:'U' }}">
+            <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+              <h3 class="mb-0"><a href="{% url 'change_detail' entry.pk %}">{{ entry.title }}</a></h3>
+              <span class="d-flex align-items-center gap-2">{% ref_badge entry %}{% if entry.brief %}{% ref_badge entry.brief %}{% endif %}</span>
+            </div>
+            {% if entry.description %}<div class="gh-body small mt-2">{{ entry.description|markdown }}</div>{% endif %}
+            <div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary mt-2">
+              {% if not project %}{% focus_url entry.project "changelog" as project_url %}{% color_badge entry.project "" project_url %}{% endif %}
+              {% if entry.category %}{% if project %}{% filter_url "changelog" category=entry.category.slug as category_url %}{% else %}{% focus_url entry.project "changelog" category=entry.category.slug as category_url %}{% endif %}{% color_badge entry.category "bi-tag" category_url %}{% endif %}
+              {% name_chips "changelog" "host" entry.host "bi-hdd-rack" %}
+              {% name_chips "changelog" "guest" entry.guest "bi-box" %}
+              {% if entry.service %}{% filter_url "changelog" service=entry.service as url %}{% filter_chip url entry.service "bi-gear-wide-connected" %}{% endif %}
+              {% if entry.source %}<span><i class="bi bi-person me-1"></i>{{ entry.source }}</span>{% endif %}
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% empty %}
+      <div class="text-center text-body-secondary py-5">
+        <i class="bi bi-inbox fs-1 d-block mb-2"></i>
+        {% if filtered %}No changes match those filters.{% else %}No changes logged yet.{% endif %}
+      </div>
+    {% endfor %}
+  {% else %}
   {% for day, entries in groups %}
     <h2 class="h6 text-body-secondary text-uppercase fw-semibold mt-4 mb-2 py-2 day-header border-bottom border-secondary-subtle">
       <i class="bi bi-calendar3 me-1"></i> {{ day|date:"l j F Y" }}
@@ -108,6 +160,7 @@
       {% if filtered %}No changes match those filters.{% else %}No changes logged yet.{% endif %}
     </div>
   {% endfor %}
+  {% endif %}
 
   {% include "partials/pagination.html" with page=page query=page_query %}
   </div>

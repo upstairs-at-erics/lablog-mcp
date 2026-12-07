@@ -1,62 +1,177 @@
 {% extends "base.html" %}
-{% load lablog %}
+{% load lablog bootstrap_icons %}
 {% block title %}Manage Projects · LabLog{% endblock %}
+{% block extra_head %}
+<style>
+  .category-toggle .bi { transition: transform .15s ease; }
+  .category-toggle[aria-expanded="false"] .bi { transform: rotate(180deg); }
+  .card:has(.project-categories:not(.show)) > .card-header { border-bottom-color: transparent; }
+</style>
+{% endblock %}
 {% block content %}
 <div class="container py-5">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
     {% include "partials/page_header.html" with icon="bi-sliders" title="Projects & Categories" subtitle="Each project has its own set of changelog categories." margin="mb-0" %}
-    <a class="btn btn-info" href="{% url 'project_create' %}"><i class="bi bi-plus-lg me-1"></i> New Project</a>
+    <div class="d-flex align-items-center gap-2">
+      <button class="btn btn-outline-secondary" type="button" id="categories-expand-all" title="Expand all" aria-label="Expand all"><i class="bi bi-arrows-expand" aria-hidden="true"></i></button>
+      <button class="btn btn-outline-secondary" type="button" id="categories-collapse-all" title="Collapse all" aria-label="Collapse all"><i class="bi bi-arrows-collapse" aria-hidden="true"></i></button>
+      <a class="btn btn-info" href="{% url 'project_create' %}"><i class="bi bi-plus-lg me-1"></i> New Project</a>
+    </div>
   </div>
 
-  <div class="row g-4">
+  <form method="get" id="project-filters" class="pill-select d-flex flex-wrap align-items-center gap-3 mb-4">
+    <div class="d-flex gap-1" role="radiogroup" aria-label="Logging">
+      <input type="radio" class="btn-check" name="logging" id="filter-logging-1" value="1" autocomplete="off"{% if filters.logging == "1" %} checked{% endif %} onchange="this.form.requestSubmit()">
+      <label class="btn btn-outline-secondary rounded-pill" for="filter-logging-1">Logging</label>
+      <input type="radio" class="btn-check" name="logging" id="filter-logging-0" value="0" autocomplete="off"{% if filters.logging == "0" %} checked{% endif %} onchange="this.form.requestSubmit()">
+      <label class="btn btn-outline-secondary rounded-pill" for="filter-logging-0">Not logging</label>
+    </div>
+    <div class="d-flex gap-1" role="radiogroup" aria-label="Changes">
+      <input type="radio" class="btn-check" name="changes" id="filter-changes-1" value="1" autocomplete="off"{% if filters.changes == "1" %} checked{% endif %} onchange="this.form.requestSubmit()">
+      <label class="btn btn-outline-secondary rounded-pill" for="filter-changes-1">Changes</label>
+      <input type="radio" class="btn-check" name="changes" id="filter-changes-0" value="0" autocomplete="off"{% if filters.changes == "0" %} checked{% endif %} onchange="this.form.requestSubmit()">
+      <label class="btn btn-outline-secondary rounded-pill" for="filter-changes-0">No changes</label>
+    </div>
+    <div class="d-flex gap-1" role="radiogroup" aria-label="Briefs">
+      <input type="radio" class="btn-check" name="briefs" id="filter-briefs-1" value="1" autocomplete="off"{% if filters.briefs == "1" %} checked{% endif %} onchange="this.form.requestSubmit()">
+      <label class="btn btn-outline-secondary rounded-pill" for="filter-briefs-1">Briefs</label>
+      <input type="radio" class="btn-check" name="briefs" id="filter-briefs-0" value="0" autocomplete="off"{% if filters.briefs == "0" %} checked{% endif %} onchange="this.form.requestSubmit()">
+      <label class="btn btn-outline-secondary rounded-pill" for="filter-briefs-0">No briefs</label>
+    </div>
+    <a class="icon-bare {% if filters_active %}text-info{% else %}text-body-secondary{% endif %} p-0 border-0" href="?reset" title="Clear filters" aria-label="Clear filters">{% md_icon "filter-off" size="1.4em" %}</a>
+  </form>
+
+  <div class="row g-4" id="project-cards">
     {% for project in projects %}
       <div class="col-lg-6" id="project-{{ project.slug }}">
         <div class="card bg-body-tertiary border-secondary-subtle rounded-4 shadow-sm h-100{% if project.is_archived %} opacity-75{% endif %}">
-          <div class="card-header bg-transparent border-secondary-subtle py-3 px-4 d-flex justify-content-between align-items-center gap-2">
-            <div class="d-flex align-items-center gap-2">
-              <i class="bi bi-circle-fill" style="color: {{ project.color }};"></i>
-              <h2 class="h6 fw-bold text-white mb-0">{{ project.name }}</h2>
-              {% ref_badge project %} <code class="small text-body-secondary">{{ project.slug }}</code>
-              {% if project.is_archived %}<span class="badge text-bg-secondary">Archived</span>{% endif %}
+          <div class="card-header bg-transparent border-secondary-subtle py-3 px-4">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <i class="bi bi-circle-fill" style="color: {{ project.color }};"></i>
+                <h2 class="h6 fw-bold text-white mb-0">{{ project.name }}</h2>
+                {% ref_badge project %}
+                {% if project.log_star == "empty" %}<span class="log-star log-star-empty text-body-secondary" title="{{ project.log_star_title }}">{% md_icon "star-outline" size="1em" %}</span>
+                {% elif project.log_star == "stale" %}<span class="log-star log-star-stale text-secondary" title="{{ project.log_star_title }}">{% md_icon "star" size="1em" %}</span>
+                {% elif project.log_star == "active" %}<span class="log-star log-star-active text-warning" title="{{ project.log_star_title }}">{% md_icon "star" size="1em" %}</span>
+                {% endif %}
+                <code class="small text-body-secondary">{{ project.slug }}</code>
+                {% if project.is_archived %}<span class="badge text-bg-secondary">Archived</span>{% endif %}
+              </div>
+              <div class="d-flex gap-1 align-items-center flex-shrink-0">
+                <button class="icon-bare text-warning p-0 border-0 bg-transparent mx-1" type="button" data-bs-toggle="modal" data-bs-target="#edit-project-{{ project.slug }}" title="Edit project" aria-label="Edit {{ project.name }}">{% md_icon "pencil-outline" size="1.4em" %}</button>
+                <form method="post" action="{% url 'project_delete' project.slug %}" class="d-inline" data-confirm="Delete project {{ project.name }} and its categories? Projects with changes or briefs cannot be deleted.">
+                  {% csrf_token %}
+                  <button class="icon-bare text-danger p-0 border-0 bg-transparent mx-1" type="submit" title="Delete project" aria-label="Delete {{ project.name }}">{% md_icon "delete-outline" size="1.4em" %}</button>
+                </form>
+                <button class="btn btn-sm btn-link text-body-secondary category-toggle p-0 ps-2" type="button" data-bs-toggle="collapse" data-bs-target="#categories-{{ project.slug }}" aria-expanded="true" aria-controls="categories-{{ project.slug }}" title="Show or hide categories">
+                  <i class="bi bi-chevron-up" aria-hidden="true"></i>
+                </button>
+              </div>
             </div>
-            <div class="d-flex gap-1">
-              <a class="btn btn-sm btn-outline-light" href="{% url 'project_edit' project.slug %}" title="Edit project"><i class="bi bi-pencil"></i></a>
-              <form method="post" action="{% url 'project_delete' project.slug %}" data-confirm="Delete project {{ project.name }} and its categories? Projects with changes or briefs cannot be deleted.">
-                {% csrf_token %}
-                <button class="btn btn-sm btn-outline-danger" type="submit" title="Delete project"><i class="bi bi-trash"></i></button>
-              </form>
+            <div class="small text-body-secondary mt-2">
+              {{ project.change_total }} change{{ project.change_total|pluralize }} · {{ project.brief_total }} brief{{ project.brief_total|pluralize }} · sort {{ project.sort_order }}
+              {% if project.description %}<div>{{ project.description }}</div>{% endif %}
             </div>
           </div>
-          <div class="px-4 pt-2 small text-body-secondary">
-            {{ project.change_total }} change{{ project.change_total|pluralize }} · {{ project.brief_total }} brief{{ project.brief_total|pluralize }} · sort {{ project.sort_order }}
-            {% if project.description %}<div>{{ project.description }}</div>{% endif %}
-          </div>
-          <table class="table table-sm table-striped mb-0 mt-2">
-            <tbody>
-              {% for category in project.categories.all %}
-                <tr>
-                  <td class="ps-4">{% color_badge category %}</td>
-                  <td class="small text-body-secondary"><code>{{ category.slug }}</code></td>
-                  <td class="text-end pe-4 text-nowrap">
-                    <form method="post" action="{% url 'category_move' project.slug category.pk 'up' %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-link text-body-secondary p-0 px-1" title="Move up"{% if forloop.first %} disabled{% endif %}><i class="bi bi-arrow-up"></i></button></form>
-                    <form method="post" action="{% url 'category_move' project.slug category.pk 'down' %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-link text-body-secondary p-0 px-1" title="Move down"{% if forloop.last %} disabled{% endif %}><i class="bi bi-arrow-down"></i></button></form>
-                    <a class="btn btn-sm btn-link text-body-secondary p-0 px-1" href="{% url 'category_edit' project.slug category.pk %}" title="Edit"><i class="bi bi-pencil"></i></a>
-                    <form method="post" action="{% url 'category_delete' project.slug category.pk %}" class="d-inline" data-confirm="Delete category {{ category.name }}? Its changes become uncategorised.">{% csrf_token %}<button class="btn btn-sm btn-link text-danger p-0 px-1" title="Delete"><i class="bi bi-trash"></i></button></form>
-                  </td>
-                </tr>
-              {% empty %}
-                <tr><td class="small text-body-secondary ps-4 py-2" colspan="3">No categories yet.</td></tr>
-              {% endfor %}
-            </tbody>
-          </table>
-          <div class="card-footer bg-transparent border-secondary-subtle px-4 py-2">
-            <a class="btn btn-sm btn-outline-info" href="{% url 'category_create' project.slug %}"><i class="bi bi-plus-lg me-1"></i> Add category</a>
+          <div class="collapse show project-categories" id="categories-{{ project.slug }}" data-project-categories="{{ project.slug }}">
+            <table class="table table-sm table-striped mb-0">
+              <tbody>
+                {% for category in project.categories.all %}
+                  <tr>
+                    <td class="ps-4">{% color_badge category %}</td>
+                    <td class="small text-body-secondary"><code>{{ category.slug }}</code></td>
+                    <td class="text-end pe-4 text-nowrap">
+                      <form method="post" action="{% url 'category_move' project.slug category.pk 'up' %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-link text-body-secondary p-0 px-1" title="Move up"{% if forloop.first %} disabled{% endif %}><i class="bi bi-arrow-up"></i></button></form>
+                      <form method="post" action="{% url 'category_move' project.slug category.pk 'down' %}" class="d-inline">{% csrf_token %}<button class="btn btn-sm btn-link text-body-secondary p-0 px-1" title="Move down"{% if forloop.last %} disabled{% endif %}><i class="bi bi-arrow-down"></i></button></form>
+                      <a class="icon-bare text-warning p-0 border-0 bg-transparent mx-1" href="{% url 'category_edit' project.slug category.pk %}" title="Edit" aria-label="Edit {{ category.name }}">{% md_icon "pencil-outline" size="1.4em" %}</a>
+                      <form method="post" action="{% url 'category_delete' project.slug category.pk %}" class="d-inline" data-confirm="Delete category {{ category.name }}? Its changes become uncategorised.">{% csrf_token %}<button class="icon-bare text-danger p-0 border-0 bg-transparent mx-1" title="Delete" aria-label="Delete {{ category.name }}">{% md_icon "delete-outline" size="1.4em" %}</button></form>
+                    </td>
+                  </tr>
+                {% empty %}
+                  <tr><td class="small text-body-secondary ps-4 py-2" colspan="3">No categories yet.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            <div class="card-footer bg-transparent border-secondary-subtle px-4 py-2">
+              <a class="btn btn-sm btn-outline-info" href="{% url 'category_create' project.slug %}"><i class="bi bi-plus-lg me-1"></i> Add category</a>
+            </div>
           </div>
         </div>
       </div>
     {% empty %}
-      <div class="col-12 text-center text-body-secondary py-5">No projects yet.</div>
+      <div class="col-12 text-center text-body-secondary py-5">{% if filters_active %}No projects match these filters.{% else %}No projects yet.{% endif %}</div>
     {% endfor %}
   </div>
 </div>
+
+{% for project in projects %}
+<div class="modal fade" id="edit-project-{{ project.slug }}" tabindex="-1" aria-labelledby="edit-project-{{ project.slug }}-title" aria-hidden="true"{% if open_edit == project.slug %} data-open-on-load{% endif %}>
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <form method="post" action="{% url 'manage_projects' %}" class="modal-content bg-body-tertiary border-secondary-subtle rounded-4" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="edit_slug" value="{{ project.slug }}">
+      <div class="modal-header border-secondary-subtle">
+        <h2 class="modal-title h6 fw-bold text-white" id="edit-project-{{ project.slug }}-title"><i class="bi bi-pencil me-1"></i> Edit {{ project.name }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        {% if project.edit_form.errors %}<div class="alert alert-danger py-2 small">Could not save that project; fix the fields below.</div>{% endif %}
+        {% include "partials/form_fields.html" with form=project.edit_form id_prefix=project.slug %}
+      </div>
+      <div class="modal-footer border-secondary-subtle">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-info" type="submit"><i class="bi bi-check-lg me-1"></i> Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+<script>
+  // Apply a remembered closed state before paint, so a collapsed card stays collapsed.
+  (function () {
+    var key = "lablog_project_categories_open";
+    var saved = {};
+    try { saved = JSON.parse(localStorage.getItem(key) || "{}"); } catch (err) { saved = {}; }
+    document.querySelectorAll("[data-project-categories]").forEach(function (panel) {
+      if (saved[panel.dataset.projectCategories] !== false) return;
+      panel.classList.remove("show");
+      var toggle = document.querySelector('[aria-controls="' + panel.id + '"]');
+      if (toggle) toggle.setAttribute("aria-expanded", "false");
+    });
+  })();
+</script>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+  (function () {
+    var key = "lablog_project_categories_open";
+    function read() {
+      try { return JSON.parse(localStorage.getItem(key) || "{}"); } catch (err) { return {}; }
+    }
+    function remember(slug, open) {
+      var saved = read();
+      if (open) delete saved[slug];
+      else saved[slug] = false;
+      try { localStorage.setItem(key, JSON.stringify(saved)); } catch (err) { /* private mode */ }
+    }
+    document.querySelectorAll("[data-project-categories]").forEach(function (panel) {
+      panel.addEventListener("shown.bs.collapse", function () { remember(panel.dataset.projectCategories, true); });
+      panel.addEventListener("hidden.bs.collapse", function () { remember(panel.dataset.projectCategories, false); });
+    });
+    function setAll(open) {
+      document.querySelectorAll("[data-project-categories]").forEach(function (panel) {
+        var instance = bootstrap.Collapse.getOrCreateInstance(panel, { toggle: false });
+        if (open) instance.show();
+        else instance.hide();
+        remember(panel.dataset.projectCategories, open);
+      });
+    }
+    document.getElementById("categories-expand-all").addEventListener("click", function () { setAll(true); });
+    document.getElementById("categories-collapse-all").addEventListener("click", function () { setAll(false); });
+    document.querySelectorAll(".modal[data-open-on-load]").forEach(function (modal) {
+      bootstrap.Modal.getOrCreateInstance(modal).show();
+    });
+  })();
+</script>
 {% endblock %}
