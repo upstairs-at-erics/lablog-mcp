@@ -4,6 +4,18 @@ A self-hosted changelog for a homelab or small team. Work is grouped into projec
 
 The changelog, briefs, milestones, and log-space names live in one SQLite database. Machine-log lines are optional and live in Redis; leave `REDIS_URL` unset and that feature stays off.
 
+## Features
+
+- **Projects** — a fresh install starts with a Homelab project and its standard categories. Add as many projects as you need. The navbar focus limits the changelog, briefs, milestones, and log spaces to one project. Categories belong to a project and are not shared.
+- **Changelog** — dated entries with project, category, host, guest, service, source, and a rollback path. Markdown is supported in descriptions. A change ref looks like `C-145`.
+- **Briefs** — ideas, queued work, in-progress jobs, and rejected proposals, with timestamped notes and a one-step “mark done and log a change”. A brief ref looks like `B-12`.
+- **Milestones** — a dated headline for a rare achievement on a project, with optional notes. Use them sparingly. A milestone ref looks like `M-12`.
+- **Machine logs** — a log space is one Redis stream for a project. Each space gets a short slug. Scripts post to `POST /hooks/logs/<slug>/` with that slug as the only key (there is no bearer token on the webhook). The viewer is `/logs/<slug>/`, and `/logs/<slug>/edit/` shows a posting example for that space. Retention and trimming are under **System → Log Rotation**. Leave `REDIS_URL` empty and machine logs stay off.
+- **Lookups** — hosts, guests (VMs/LXCs/containers), and services so names stay consistent.
+- **REST API** — `/api/v1/` with bearer tokens (read, write, or both).
+- **MCP** — `/mcp` exposes the same workflow as JSON-RPC tools, so Cursor, Claude, or any MCP client can list, create, and update entries.
+- **System page** — database size, token management, Redis, and API/MCP status.
+
 ## Screenshots
 
 ### Dashboard
@@ -17,18 +29,6 @@ The changelog, briefs, milestones, and log-space names live in one SQLite databa
 
 ### Brief detail
 ![LabLog Brief detail](docs/screenshots/brief-detail.png)
-
-## Features
-
-- **Projects** — a fresh install starts with a Homelab project and its standard categories. Add as many projects as you need. The navbar focus limits the changelog, briefs, milestones, and log spaces to one project. Categories belong to a project and are not shared.
-- **Changelog** — dated entries with project, category, host, guest, service, source, and a rollback path. Markdown is supported in descriptions. A change ref looks like `C-145`.
-- **Briefs** — ideas, queued work, in-progress jobs, and rejected proposals, with timestamped notes and a one-step “mark done and log a change”. A brief ref looks like `B-12`.
-- **Milestones** — a dated headline for a rare achievement on a project, with optional notes. Use them sparingly. A milestone ref looks like `M-12`.
-- **Machine logs** — a log space is one Redis stream for a project. Each space gets a short slug. Scripts post to `POST /hooks/logs/<slug>/` with that slug as the only key (there is no bearer token on the webhook). The viewer is `/logs/<slug>/`, and `/logs/<slug>/edit/` shows a posting example for that space. Retention and trimming are under **System → Log Rotation**. Leave `REDIS_URL` empty and machine logs stay off.
-- **Lookups** — hosts, guests (VMs/LXCs/containers), and services so names stay consistent.
-- **REST API** — `/api/v1/` with bearer tokens (read, write, or both).
-- **MCP** — `/mcp` exposes the same workflow as JSON-RPC tools, so Cursor, Claude, or any MCP client can list, create, and update entries.
-- **System page** — database size, token management, Redis, and API/MCP status.
 
 ## Quick start
 
