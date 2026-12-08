@@ -59,8 +59,8 @@ The reality is that there is no practical way to justify building something like
 You need Docker and Docker Compose.
 
 ```bash
-git clone https://github.com/upstairs-at-erics/lablog-selfhosted.git
-cd lablog-selfhosted
+git clone https://github.com/upstairs-at-erics/lablog-mcp.git
+cd lablog-mcp
 cp .env.example .env
 # Put a long random value in DJANGO_SECRET_KEY (see the comment in .env.example).
 docker compose up --build
