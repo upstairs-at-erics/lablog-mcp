@@ -1,29 +1,30 @@
-# LabLog
+# LabLog-mcp
 
 A self-hosted changelog for a homelab or small team. Work is grouped into projects. Each project has a changelog, a backlog of briefs, rare milestones, and optional machine-log spaces. Assistants can log along with you over a REST API or MCP.
 
-## Why I Built LabLog
+## Why I Built LabLog-mcp
 
 Most homelabs, side projects, and small teams end up with information scattered everywhere. Changes are buried in chat logs, ideas live in text files, milestones are forgotten, and AI assistants have no reliable memory of what was actually done.
 
-LabLog was built to solve that problem with a simple principle: important work should become durable, searchable objects.
+LabLog-mcp was built to solve that problem with a simple principle: important work should become durable, searchable objects.
 
-Instead of relying on conversation history, prompts, or an agent's limited context window, LabLog stores work as deterministic first-order objects: Projects, Changes, Briefs, Milestones, Hosts, Services, and Logs. Each object has an identity, a reference, a history, and a clear relationship to the rest of the system.
+Instead of relying on conversation history, prompts, or an agent's limited context window, LabLog-mcp stores work as deterministic first-order objects: Projects, Changes, Briefs, Milestones, Hosts, Services, and Logs. Each object has an identity, a reference, a history, and a clear relationship to the rest of the system.
 
 This becomes especially important when working with AI agents. Agents are excellent at generating ideas and performing tasks, but they are inherently probabilistic and context-driven. If knowledge exists only in a conversation, different agents can interpret it differently, forget it entirely, or repeatedly propose work that has already been completed or rejected.
 
-LabLog provides a shared source of truth. Human operators and AI assistants read from the same system, write back to the same records, and work against the same project history. A completed change remains a completed change. A rejected brief remains rejected. A milestone remains part of the permanent record.
+LabLog-mcp provides a shared source of truth. Human operators and AI assistants read from the same system, write back to the same records, and work against the same project history. A completed change remains a completed change. A rejected brief remains rejected. A milestone remains part of the permanent record.
 
 The goal is not to give agents more memory. The goal is to give them reliable facts.
 
-By treating work as deterministic objects rather than conversational context, multiple assistants can collaborate on the same environment without inventing state, duplicating effort, or losing historical knowledge. LabLog becomes the operational memory layer between people, systems, and AI.
+By treating work as deterministic objects rather than conversational context, multiple assistants can collaborate on the same environment without inventing state, duplicating effort, or losing historical knowledge. LabLog-mcp becomes the operational memory layer between people, systems, and AI.
 
-In short: LabLog exists because chat history is not a changelog, prompts are not documentation, and agents need durable state just as much as humans do.
+**In short: LabLog-mcp exists because chat history is not a changelog, prompts are not documentation, and agents need durable state just as much as humans do.**
 
 
 ## Features
 
-- **Projects** — a project is a workspace, an area of focus. Examples include a homelab, Home Assistant, or a single application. A fresh install starts with a Homelab project and its standard categories. Add as many projects as you need. The navbar focus limits the changelog, briefs, milestones, and log spaces to one project. Categories belong to a project and are not shared. A project ref looks like `P-12`.
+- **Projects** — a project is a workspace, an area of focus. Examples include a homelab, Home Assistant, or a single application. 
+A fresh install starts with a Homelab project and its standard categories. Add as many projects as you need. The navbar focus limits the changelog, briefs, milestones, and log spaces to one project. Categories belong to a project and are not shared. A project ref looks like `P-12`.
 - **Changelog** — dated entries with project, category, host, guest, service, source, and a rollback path. Markdown is supported in descriptions. A change ref looks like `C-145`.
 - **Briefs** — ideas, queued work, in-progress jobs, and rejected proposals, with timestamped notes and a one-step “mark done and log a change”. A brief ref looks like `B-12`.
 - **Milestones** — a dated headline for a rare achievement on a project, with optional notes. Use them sparingly. A milestone ref looks like `M-12`.
@@ -50,7 +51,7 @@ In short: LabLog exists because chat history is not a changelog, prompts are not
 
 ## How LabLog Was Built
 
-LabLog was built with AI coding tools. The architecture, direction, requirements, and operational workflows came from me, but much of the implementation was accelerated through an iterative conversation between human operator and AI.
+LabLog-mcp was built with AI coding tools. The architecture, direction, requirements, and operational workflows came from me, but much of the implementation was accelerated through an iterative conversation between human operator and AI.
 
 The reality is that there is no practical way to justify building something like this conventionally. A project that would traditionally require weeks or months of development time, repeated boilerplate work, and significant context switching can now be built in a fraction of the effort when AI is treated as a development partner rather than a code generator.
 
